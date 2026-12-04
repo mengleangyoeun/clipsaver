@@ -13,6 +13,7 @@ import {
 import {
   buildYtDlpDownloadArgs,
   normalizeYtDlpError,
+  resolveEffectiveCookies,
   validateMediaUrl,
 } from "./ytdlp";
 
@@ -93,9 +94,10 @@ class DownloadManager {
     await fs.mkdir(workDir, { recursive: true });
 
     let cookiesPath: string | null = null;
-    if (req.cookiesText?.trim()) {
+    const effectiveCookies = resolveEffectiveCookies(req.cookiesText);
+    if (effectiveCookies) {
       cookiesPath = path.join(workDir, "cookies.txt");
-      await fs.writeFile(cookiesPath, req.cookiesText.trim(), {
+      await fs.writeFile(cookiesPath, effectiveCookies, {
         encoding: "utf8",
         mode: 0o600,
       });

@@ -15,6 +15,7 @@ import type { StartDownloadRequest } from "@/lib/types";
 import {
   buildYtDlpDownloadArgs,
   normalizeYtDlpError,
+  resolveEffectiveCookies,
   validateMediaUrl,
 } from "@/lib/ytdlp";
 
@@ -70,9 +71,10 @@ export async function POST(request: Request) {
     await fsp.mkdir(workDir, { recursive: true });
 
     let cookiesPath: string | null = null;
-    if (body.cookiesText?.trim()) {
+    const effectiveCookies = resolveEffectiveCookies(body.cookiesText);
+    if (effectiveCookies) {
       cookiesPath = path.join(workDir, "cookies.txt");
-      await fsp.writeFile(cookiesPath, body.cookiesText.trim(), {
+      await fsp.writeFile(cookiesPath, effectiveCookies, {
         encoding: "utf8",
         mode: 0o600,
       });

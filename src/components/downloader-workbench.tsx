@@ -745,16 +745,32 @@ export function DownloaderWorkbench() {
                     >
                       Netscape cookies.txt (optional)
                     </label>
-                    {cookiesText && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => setCookiesText("")}
-                      >
-                        Clear cookies
-                      </Button>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center rounded-md border border-border bg-background/80 px-2 py-1 text-[11px] font-medium hover:bg-muted">
+                        Upload .txt
+                        <input
+                          type="file"
+                          accept=".txt,text/plain"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            void file.text().then((txt) => setCookiesText(txt));
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      {cookiesText && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => setCookiesText("")}
+                        >
+                          Clear
+                        </Button>
+                      )}
+                    </div>
                   </div>
                   <p className="text-[11px] text-muted-foreground">
                     Only needed if a site requires sign-in or YouTube asks for
@@ -780,7 +796,21 @@ export function DownloaderWorkbench() {
           <Alert variant="destructive" className="mx-auto max-w-3xl">
             <AlertCircle className="size-4" />
             <AlertTitle>Couldn&apos;t process link</AlertTitle>
-            <AlertDescription>{inspectError}</AlertDescription>
+            <AlertDescription className="space-y-2.5">
+              <p>{inspectError}</p>
+              {/cookies|verification/i.test(inspectError) && !showAdvanced && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setShowAdvanced(true)}
+                  className="gap-1.5"
+                >
+                  <KeyRound className="size-3" />
+                  Open Cookies / Auth
+                </Button>
+              )}
+            </AlertDescription>
           </Alert>
         )}
 

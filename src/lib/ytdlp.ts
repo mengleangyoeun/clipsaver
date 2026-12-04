@@ -56,11 +56,35 @@ export function validateMediaUrl(rawUrl: string): URL {
   return parsed;
 }
 
+export function resolveEffectiveCookies(
+  userCookies?: string
+): string | undefined {
+  const direct = userCookies?.trim();
+  if (direct) return direct;
+
+  const b64 = process.env.YTDLP_COOKIES_B64?.trim();
+  if (b64) {
+    try {
+      const decoded = Buffer.from(b64, "base64").toString("utf8").trim();
+      if (decoded) return decoded;
+    } catch {
+      // Ignore invalid base64
+    }
+  }
+
+  const raw = process.env.YTDLP_COOKIES?.trim();
+  if (raw) {
+    return raw.replace(/\\n/g, "\n");
+  }
+
+  return undefined;
+}
+
 export async function withTempCookiesFile<T>(
   cookiesText: string | undefined,
   fn: (cookiesPath: string | null) => Promise<T>
 ): Promise<T> {
-  const trimmed = cookiesText?.trim();
+  const trimmed = resolveEffectiveCookies(cookiesText);
   if (!trimmed) {
     return fn(null);
   }
@@ -89,10 +113,10 @@ export function normalizeYtDlpError(stderr: string): string {
   const text = clean || stderr.trim();
 
   if (/Sign in to confirm you.?re not a bot|cookies-from-browser/i.test(text)) {
-    return "YouTube requested bot-verification on this server's IP. Paste your YouTube Netscape cookies.txt in Advanced Options (or run locally on a residential network) to authenticate.";
+    return "YouTube requested account/bot verification on this cloud server's IP. Paste your YouTube Netscape cookies.txt under Cookies / Auth (or set YTDLP_COOKIES_B64 in Vercel settings, or run locally on your own network).";
   }
   if (/The web client only works when logged-in/i.test(text)) {
-    return "This video requires authentication. Provide cookies in Advanced Options to access it.";
+    return "This video requires authentication. Provide cookies under Cookies / Auth to access it.";
   }
   if (/Private video|This video is private/i.test(text)) {
     return "This video is private and cannot be downloaded without access.";
