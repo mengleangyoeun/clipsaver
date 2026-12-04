@@ -33,8 +33,29 @@ const MIME_TYPES: Record<string, string> = {
   ".flac": "audio/flac",
 };
 
+async function pruneStaleStreamDirs() {
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  try {
+    const entries = await fsp.readdir(os.tmpdir(), { withFileTypes: true });
+    await Promise.all(
+      entries
+        .filter((e) => e.isDirectory() && e.name.startsWith("social-dl-stream-"))
+        .map(async (e) => {
+          const full = path.join(os.tmpdir(), e.name);
+          const st = await fsp.stat(full).catch(() => null);
+          if (st && st.mtimeMs < cutoff) {
+            await fsp.rm(full, { recursive: true, force: true }).catch(() => {});
+          }
+        })
+    );
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
 export async function POST(request: Request) {
   const workDir = path.join(os.tmpdir(), `social-dl-stream-${crypto.randomUUID()}`);
+  await pruneStaleStreamDirs();
 
   try {
     const body = (await request.json()) as Partial<StartDownloadRequest>;

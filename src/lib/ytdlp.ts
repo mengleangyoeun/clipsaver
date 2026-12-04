@@ -106,6 +106,9 @@ export function normalizeYtDlpError(stderr: string): string {
   if (/Premieres in|is live|live event will begin/i.test(text)) {
     return "Live or upcoming streams cannot be downloaded cleanly as VOD files yet.";
   }
+  if (/No space left on device|Errno 28/i.test(text)) {
+    return "Temporary server storage ran out of space for this file (serverless /tmp is limited to ~512 MB). Try a lower resolution (e.g. 720p or 480p) or run locally for large 4K downloads.";
+  }
   if (text.length > 260) {
     return `${text.slice(0, 260)}...`;
   }
@@ -547,11 +550,11 @@ export function buildYtDlpDownloadArgs(options: {
     if (preset === "audio-mp3") {
       expectedContainer = "mp3";
       qualityLabel = "Audio MP3";
-      args.push("-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0");
+      args.push("-f", "ba/b[height<=480]/b", "-x", "--audio-format", "mp3", "--audio-quality", "0");
     } else if (preset === "audio-m4a") {
       expectedContainer = "m4a";
       qualityLabel = "Audio M4A";
-      args.push("-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a", "--audio-quality", "0");
+      args.push("-f", "ba[ext=m4a]/ba/b[height<=480]/b", "-x", "--audio-format", "m4a", "--audio-quality", "0");
     } else {
       const container =
         options.container === "mkv" || options.container === "webm"
