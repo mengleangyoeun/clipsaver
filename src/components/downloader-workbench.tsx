@@ -60,6 +60,7 @@ interface HealthInfo {
   ok: boolean;
   ytDlp: string | null;
   ffmpeg: string | null;
+  serverless?: boolean;
 }
 
 const SUPPORTED_PLATFORMS = [
@@ -89,11 +90,14 @@ export function DownloaderWorkbench() {
 
   const sourcesRef = useRef<Map<string, EventSource>>(new Map());
   const autoSavedRef = useRef<Set<string>>(new Set());
+  const blobUrlsRef = useRef<Map<string, string>>(new Map());
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
 
   const triggerFileSave = useCallback(
     (jobId: string, filename?: string | null) => {
+      const blobUrl = blobUrlsRef.current.get(jobId);
       const anchor = document.createElement("a");
-      anchor.href = `/api/download/${encodeURIComponent(jobId)}/file`;
+      anchor.href = blobUrl ?? `/api/download/${encodeURIComponent(jobId)}/file`;
       if (filename) {
         anchor.download = filename;
       }
@@ -154,29 +158,34 @@ export function DownloaderWorkbench() {
 
   useEffect(() => {
     const sources = sourcesRef.current;
+    const blobUrls = blobUrlsRef.current;
+    const aborts = abortControllersRef.current;
 
     fetch("/api/health")
       .then((r) => r.json())
-      .then((data: HealthInfo) => setHealth(data))
-      .catch(() => {});
-
-    fetch("/api/download")
-      .then((r) => r.json())
-      .then((data: { jobs?: DownloadJob[] }) => {
-        if (Array.isArray(data.jobs)) {
-          setJobs(data.jobs);
-          for (const job of data.jobs) {
-            if (job.status === "completed") {
-              autoSavedRef.current.add(job.id);
-            } else if (
-              job.status === "queued" ||
-              job.status === "starting" ||
-              job.status === "downloading" ||
-              job.status === "merging"
-            ) {
-              subscribeToJob(job.id);
-            }
-          }
+      .then((data: HealthInfo) => {
+        setHealth(data);
+        if (!data.serverless) {
+          fetch("/api/download")
+            .then((r) => r.json())
+            .then((d: { jobs?: DownloadJob[] }) => {
+              if (Array.isArray(d.jobs)) {
+                setJobs(d.jobs);
+                for (const job of d.jobs) {
+                  if (job.status === "completed") {
+                    autoSavedRef.current.add(job.id);
+                  } else if (
+                    job.status === "queued" ||
+                    job.status === "starting" ||
+                    job.status === "downloading" ||
+                    job.status === "merging"
+                  ) {
+                    subscribeToJob(job.id);
+                  }
+                }
+              }
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {});
@@ -186,6 +195,14 @@ export function DownloaderWorkbench() {
         es.close();
       }
       sources.clear();
+      for (const ctrl of aborts.values()) {
+        ctrl.abort();
+      }
+      aborts.clear();
+      for (const urlObj of blobUrls.values()) {
+        URL.revokeObjectURL(urlObj);
+      }
+      blobUrls.clear();
     };
   }, [subscribeToJob]);
 
@@ -235,8 +252,139 @@ export function DownloaderWorkbench() {
     [url, cookiesText]
   );
 
+  const startServerlessStream = useCallback(
+    async (payload: StartDownloadRequest) => {
+      const jobId = crypto.randomUUID();
+      const controller = new AbortController();
+      abortControllersRef.current.set(jobId, controller);
+
+      const now = Date.now();
+      const initialJob: DownloadJob = {
+        id: jobId,
+        url: payload.url,
+        title: payload.title?.trim() || payload.url,
+        thumbnail: payload.thumbnail ?? null,
+        extractor: payload.extractor ?? "Web",
+        qualityLabel: payload.qualityLabel ?? "Best",
+        container: payload.container ?? "mp4",
+        status: "starting",
+        stage: "Fetching & merging stream on serverless worker...",
+        percent: 5,
+        speed: null,
+        eta: null,
+        downloadedBytes: null,
+        totalBytes: null,
+        filename: null,
+        fileSize: null,
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setJobs((prev) => [initialJob, ...prev]);
+
+      const patchJob = (patch: Partial<DownloadJob>) => {
+        setJobs((prev) =>
+          prev.map((j) =>
+            j.id === jobId ? { ...j, ...patch, updatedAt: Date.now() } : j
+          )
+        );
+      };
+
+      try {
+        const res = await fetch("/api/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            ...payload,
+            cookiesText: cookiesText.trim() || undefined,
+          }),
+        });
+
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errData.error || `Download failed (HTTP ${res.status}).`);
+        }
+
+        const totalBytesHeader = Number(res.headers.get("Content-Length") || "0");
+        const xFilename = res.headers.get("X-Filename");
+        const filename = xFilename
+          ? decodeURIComponent(xFilename)
+          : `download.${payload.container ?? "mp4"}`;
+
+        if (!res.body) {
+          throw new Error("Server returned an empty response stream.");
+        }
+
+        const reader = res.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+
+        patchJob({
+          status: "downloading",
+          stage: "Streaming file to your browser...",
+          totalBytes: totalBytesHeader > 0 ? totalBytesHeader : null,
+          percent: 15,
+        });
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            const pct =
+              totalBytesHeader > 0
+                ? Math.min(99, Math.round((received / totalBytesHeader) * 100))
+                : 50;
+            patchJob({
+              status: "downloading",
+              downloadedBytes: received,
+              percent: pct,
+            });
+          }
+        }
+
+        const blob = new Blob(chunks as BlobPart[], {
+          type: res.headers.get("Content-Type") ?? "application/octet-stream",
+        });
+        const blobUrl = URL.createObjectURL(blob);
+        blobUrlsRef.current.set(jobId, blobUrl);
+
+        patchJob({
+          status: "completed",
+          stage: "Ready to save",
+          percent: 100,
+          filename,
+          fileSize: blob.size,
+        });
+
+        triggerFileSave(jobId, filename);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        patchJob({
+          status: "failed",
+          stage: "Download failed",
+          error:
+            err instanceof Error ? err.message : "Failed to download media.",
+        });
+      } finally {
+        abortControllersRef.current.delete(jobId);
+      }
+    },
+    [cookiesText, triggerFileSave]
+  );
+
   const startDownload = useCallback(
     async (payload: StartDownloadRequest) => {
+      if (health?.serverless) {
+        await startServerlessStream(payload);
+        return;
+      }
+
       setIsStartingDownload(true);
       setInspectError(null);
 
@@ -270,7 +418,7 @@ export function DownloaderWorkbench() {
         setIsStartingDownload(false);
       }
     },
-    [cookiesText, subscribeToJob]
+    [cookiesText, health?.serverless, startServerlessStream, subscribeToJob]
   );
 
   const handlePasteClipboard = async () => {
@@ -350,15 +498,27 @@ export function DownloaderWorkbench() {
   };
 
   const handleRemoveJob = async (jobId: string) => {
+    const ctrl = abortControllersRef.current.get(jobId);
+    if (ctrl) {
+      ctrl.abort();
+      abortControllersRef.current.delete(jobId);
+    }
+    const blobUrl = blobUrlsRef.current.get(jobId);
+    if (blobUrl) {
+      URL.revokeObjectURL(blobUrl);
+      blobUrlsRef.current.delete(jobId);
+    }
     const es = sourcesRef.current.get(jobId);
     if (es) {
       es.close();
       sourcesRef.current.delete(jobId);
     }
     setJobs((prev) => prev.filter((j) => j.id !== jobId));
-    await fetch(`/api/download/${encodeURIComponent(jobId)}`, {
-      method: "DELETE",
-    }).catch(() => {});
+    if (!health?.serverless) {
+      await fetch(`/api/download/${encodeURIComponent(jobId)}`, {
+        method: "DELETE",
+      }).catch(() => {});
+    }
   };
 
   const youtubeDetected = isYouTubeUrl(url);

@@ -3,6 +3,11 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {
+  buildChildEnv,
+  resolveFfmpegPath,
+  resolveYtDlpPath,
+} from "./binaries";
 import { formatDuration } from "./formatters";
 import type {
   MediaFormat,
@@ -362,12 +367,14 @@ export async function fetchMediaInfo(
   cookiesText?: string
 ): Promise<MediaInfo> {
   const validUrl = validateMediaUrl(rawUrl);
+  const ytDlpBin = await resolveYtDlpPath();
 
   return withTempCookiesFile(cookiesText, async (cookiesPath) => {
     const args = [
       "--dump-single-json",
       "--no-playlist",
       "--no-warnings",
+      "--no-cache-dir",
       "--skip-download",
     ];
     if (cookiesPath) {
@@ -380,7 +387,10 @@ export async function fetchMediaInfo(
       stderr: string;
       code: number | null;
     }>((resolve, reject) => {
-      const proc = spawn("yt-dlp", args, { shell: false });
+      const proc = spawn(ytDlpBin, args, {
+        shell: false,
+        env: buildChildEnv(),
+      });
       const stdoutChunks: Buffer[] = [];
       const stderrChunks: Buffer[] = [];
 
@@ -492,9 +502,11 @@ export function buildYtDlpDownloadArgs(options: {
   formatId?: string;
   container?: OutputContainer;
   cookiesPath?: string | null;
+  ffmpegPath?: string | null;
 }): { args: string[]; expectedContainer: OutputContainer; qualityLabel: string } {
   const args: string[] = [
     "--no-playlist",
+    "--no-cache-dir",
     "--newline",
     "--progress",
     "--progress-template",
@@ -504,6 +516,10 @@ export function buildYtDlpDownloadArgs(options: {
     "-o",
     options.outputTemplate,
   ];
+
+  if (options.ffmpegPath && options.ffmpegPath !== "ffmpeg") {
+    args.push("--ffmpeg-location", options.ffmpegPath);
+  }
 
   if (options.cookiesPath) {
     args.push("--cookies", options.cookiesPath);
@@ -570,10 +586,11 @@ export function buildYtDlpDownloadArgs(options: {
 export async function checkToolVersions(): Promise<{
   ytDlp: string | null;
   ffmpeg: string | null;
+  serverless: boolean;
 }> {
   const runVersion = (cmd: string, arg: string) =>
     new Promise<string | null>((resolve) => {
-      const proc = spawn(cmd, [arg], { shell: false });
+      const proc = spawn(cmd, [arg], { shell: false, env: buildChildEnv() });
       let out = "";
       proc.stdout.on("data", (d: Buffer) => {
         out += d.toString("utf8");
@@ -588,14 +605,19 @@ export async function checkToolVersions(): Promise<{
       });
     });
 
+  const [ytDlpPath, ffmpegPath] = await Promise.all([
+    resolveYtDlpPath().catch(() => null),
+    resolveFfmpegPath().catch(() => null),
+  ]);
+
   const [ytDlp, ffmpegRaw] = await Promise.all([
-    runVersion("yt-dlp", "--version"),
-    runVersion("ffmpeg", "-version"),
+    ytDlpPath ? runVersion(ytDlpPath, "--version") : Promise.resolve(null),
+    ffmpegPath ? runVersion(ffmpegPath, "-version") : Promise.resolve(null),
   ]);
 
   const ffmpeg = ffmpegRaw
     ? ffmpegRaw.replace(/^ffmpeg version\s+/i, "").split(" ")[0]
     : null;
 
-  return { ytDlp, ffmpeg };
+  return { ytDlp, ffmpeg, serverless: Boolean(process.env.VERCEL) };
 }

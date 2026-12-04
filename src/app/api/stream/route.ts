@@ -1,0 +1,157 @@
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { NextResponse } from "next/server";
+import {
+  buildChildEnv,
+  resolveFfmpegPath,
+  resolveYtDlpPath,
+} from "@/lib/binaries";
+import type { StartDownloadRequest } from "@/lib/types";
+import {
+  buildYtDlpDownloadArgs,
+  normalizeYtDlpError,
+  validateMediaUrl,
+} from "@/lib/ytdlp";
+
+export const maxDuration = 60;
+
+const MIME_TYPES: Record<string, string> = {
+  ".mp4": "video/mp4",
+  ".mkv": "video/x-matroska",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".opus": "audio/opus",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".flac": "audio/flac",
+};
+
+export async function POST(request: Request) {
+  const workDir = path.join(os.tmpdir(), `social-dl-stream-${crypto.randomUUID()}`);
+
+  try {
+    const body = (await request.json()) as Partial<StartDownloadRequest>;
+    if (!body.url || typeof body.url !== "string") {
+      return NextResponse.json(
+        { error: "Video URL is required." },
+        { status: 400 }
+      );
+    }
+
+    const validUrl = validateMediaUrl(body.url);
+    await fsp.mkdir(workDir, { recursive: true });
+
+    let cookiesPath: string | null = null;
+    if (body.cookiesText?.trim()) {
+      cookiesPath = path.join(workDir, "cookies.txt");
+      await fsp.writeFile(cookiesPath, body.cookiesText.trim(), {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+    }
+
+    const [ytDlpBin, ffmpegPath] = await Promise.all([
+      resolveYtDlpPath(),
+      resolveFfmpegPath(),
+    ]);
+
+    const outputTemplate = path.join(workDir, "%(title).120B.%(ext)s");
+    const { args } = buildYtDlpDownloadArgs({
+      url: validUrl.toString(),
+      outputTemplate,
+      mode: body.mode === "format" ? "format" : "preset",
+      presetId: body.presetId ?? "best",
+      formatId: body.formatId,
+      container: body.container,
+      cookiesPath,
+      ffmpegPath,
+    });
+
+    const result = await new Promise<{ code: number | null; stderr: string }>(
+      (resolve, reject) => {
+        const proc = spawn(ytDlpBin, args, {
+          shell: false,
+          env: buildChildEnv(),
+        });
+        const stderrChunks: Buffer[] = [];
+
+        const abortHandler = () => {
+          proc.kill("SIGTERM");
+        };
+        request.signal.addEventListener("abort", abortHandler, { once: true });
+
+        proc.stderr.on("data", (c: Buffer) => stderrChunks.push(c));
+        proc.on("error", (err) => {
+          request.signal.removeEventListener("abort", abortHandler);
+          reject(err);
+        });
+        proc.on("close", (code) => {
+          request.signal.removeEventListener("abort", abortHandler);
+          resolve({
+            code,
+            stderr: Buffer.concat(stderrChunks).toString("utf8"),
+          });
+        });
+      }
+    );
+
+    if (result.code !== 0) {
+      throw new Error(normalizeYtDlpError(result.stderr));
+    }
+
+    const files = await fsp.readdir(workDir);
+    const mediaFiles = files.filter(
+      (f) => !f.endsWith(".part") && !f.endsWith(".ytdl") && f !== "cookies.txt"
+    );
+    if (mediaFiles.length === 0) {
+      throw new Error("Download completed, but output file was not found.");
+    }
+
+    const stats = await Promise.all(
+      mediaFiles.map(async (name) => {
+        const full = path.join(workDir, name);
+        const st = await fsp.stat(full);
+        return { name, full, size: st.size };
+      })
+    );
+    stats.sort((a, b) => b.size - a.size);
+    const primary = stats[0];
+
+    const ext = path.extname(primary.name).toLowerCase();
+    const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
+    const asciiFallback = primary.name.replace(/[^\x20-\x7E]/g, "_");
+    const encodedName = encodeURIComponent(primary.name);
+
+    const nodeStream = fs.createReadStream(primary.full);
+    const cleanup = () => {
+      void fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    };
+    nodeStream.once("close", cleanup);
+    nodeStream.once("error", cleanup);
+
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+
+    return new Response(webStream, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(primary.size),
+        "Content-Disposition": `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`,
+        "X-Filename": encodedName,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err) {
+    await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    const message =
+      err instanceof Error ? err.message : "Failed to download media.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}

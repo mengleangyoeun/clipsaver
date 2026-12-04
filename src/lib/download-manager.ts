@@ -6,6 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import type { DownloadJob, StartDownloadRequest } from "./types";
 import {
+  buildChildEnv,
+  resolveFfmpegPath,
+  resolveYtDlpPath,
+} from "./binaries";
+import {
   buildYtDlpDownloadArgs,
   normalizeYtDlpError,
   validateMediaUrl,
@@ -96,6 +101,11 @@ class DownloadManager {
       });
     }
 
+    const [ytDlpBin, ffmpegPath] = await Promise.all([
+      resolveYtDlpPath(),
+      resolveFfmpegPath(),
+    ]);
+
     const outputTemplate = path.join(workDir, "%(title).120B.%(ext)s");
     const { args, expectedContainer, qualityLabel } = buildYtDlpDownloadArgs({
       url: validUrl.toString(),
@@ -105,6 +115,7 @@ class DownloadManager {
       formatId: req.formatId,
       container: req.container,
       cookiesPath,
+      ffmpegPath,
     });
 
     const now = Date.now();
@@ -139,14 +150,14 @@ class DownloadManager {
     };
 
     this.jobs.set(id, rec);
-    this.runProcess(rec, args);
+    this.runProcess(rec, ytDlpBin, args);
     return { ...job };
   }
 
-  private runProcess(rec: InternalJobRecord, args: string[]) {
-    const proc = spawn("yt-dlp", args, {
+  private runProcess(rec: InternalJobRecord, ytDlpBin: string, args: string[]) {
+    const proc = spawn(ytDlpBin, args, {
       shell: false,
-      env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      env: buildChildEnv(),
     });
     rec.process = proc;
 
