@@ -389,6 +389,13 @@ function buildPresets(
   return presets;
 }
 
+function buildJsRuntimeArgs(): string[] {
+  if (process.execPath && path.basename(process.execPath).startsWith("node")) {
+    return ["--js-runtimes", `node:${process.execPath}`];
+  }
+  return ["--js-runtimes", "node"];
+}
+
 export async function fetchMediaInfo(
   rawUrl: string,
   cookiesText?: string
@@ -403,6 +410,7 @@ export async function fetchMediaInfo(
       "--no-warnings",
       "--no-cache-dir",
       "--skip-download",
+      ...buildJsRuntimeArgs(),
     ];
     if (cookiesPath) {
       args.push("--cookies", cookiesPath);
@@ -534,6 +542,7 @@ export function buildYtDlpDownloadArgs(options: {
   const args: string[] = [
     "--no-playlist",
     "--no-cache-dir",
+    ...buildJsRuntimeArgs(),
     "--newline",
     "--progress",
     "--progress-template",
