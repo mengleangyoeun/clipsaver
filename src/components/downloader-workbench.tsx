@@ -8,46 +8,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  AlertCircle,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  ClipboardPaste,
-  KeyRound,
-  Link2,
-  Loader2,
-  Moon,
-  RotateCw,
-  Search,
-  Sun,
-  X,
-  Zap,
-} from "lucide-react";
+import { ArrowRight, Loader2, Moon, Sun, X } from "lucide-react";
 
-function YouTubeIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814ZM9.545 15.568V8.432L15.818 12l-6.273 3.568Z" />
-    </svg>
-  );
-}
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { isYouTubeUrl } from "@/lib/formatters";
 import type {
   DownloadJob,
   MediaFormat,
@@ -69,32 +33,10 @@ interface HealthInfo {
   serverCookies?: boolean;
 }
 
-const SUPPORTED_PLATFORMS = [
-  "YouTube",
-  "TikTok",
-  "Instagram",
-  "X",
-  "Vimeo",
-  "Facebook",
-];
 
-const HOW_IT_WORKS = [
-  {
-    title: "Paste a link",
-    body: "Drop any video URL — it's checked automatically the moment you paste.",
-  },
-  {
-    title: "Pick a quality",
-    body: "Up to 4K/60fps video, or extract MP3 / M4A audio only.",
-  },
-  {
-    title: "Save the file",
-    body: "Video and audio are merged for you and saved with a clean filename.",
-  },
-];
 
-const COOKIES_STORAGE_KEY = "mg-cookies";
-const THEME_STORAGE_KEY = "mg-theme";
+const COOKIES_STORAGE_KEY = "cs-cookies";
+const THEME_STORAGE_KEY = "cs-theme";
 const ACTIVE_STATUSES = new Set(["queued", "starting", "downloading", "merging"]);
 
 function looksLikeUrl(text: string): boolean {
@@ -141,7 +83,6 @@ export function DownloaderWorkbench() {
   const [isStartingDownload, setIsStartingDownload] = useState(false);
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [health, setHealth] = useState<HealthInfo | null>(null);
-  const [clipboardCopied, setClipboardCopied] = useState(false);
 
   const sourcesRef = useRef<Map<string, EventSource>>(new Map());
   const autoSavedRef = useRef<Set<string>>(new Set());
@@ -178,7 +119,7 @@ export function DownloaderWorkbench() {
   // Reflect overall progress in the tab title.
   useEffect(() => {
     const active = jobs.filter((j) => ACTIVE_STATUSES.has(j.status));
-    const base = "ClipSaver — Save Videos in High Quality";
+    const base = "ClipSaver — Save any video";
     if (active.length === 0) {
       document.title = base;
       return;
@@ -524,8 +465,6 @@ export function DownloaderWorkbench() {
     (text: string) => {
       const trimmed = text.trim();
       setUrl(trimmed);
-      setClipboardCopied(true);
-      setTimeout(() => setClipboardCopied(false), 1500);
       void inspectUrl(trimmed);
     },
     [inspectUrl]
@@ -547,6 +486,19 @@ export function DownloaderWorkbench() {
     }
   };
 
+  // Support shareable links: /?url=<video link> inspects it on load.
+  useEffect(() => {
+    const shared = new URLSearchParams(window.location.search).get("url");
+    if (!shared || !looksLikeUrl(shared)) return;
+    const id = requestAnimationFrame(() => {
+      setUrl(shared);
+      void inspectUrl(shared);
+    });
+    return () => cancelAnimationFrame(id);
+    // Run once on load only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Paste a link anywhere on the page (outside other fields) to inspect it.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -562,30 +514,6 @@ export function DownloaderWorkbench() {
     return () => window.removeEventListener("paste", onPaste);
   }, [acceptPastedUrl]);
 
-  const handleQuickBestDownload = () => {
-    const target = url.trim();
-    if (!target) {
-      setInspectError("Paste a video URL first.");
-      return;
-    }
-
-    void startDownload({
-      url: target,
-      title: mediaInfo?.originalUrl === target ? mediaInfo.title : target,
-      thumbnail:
-        mediaInfo?.originalUrl === target ? mediaInfo.thumbnail : null,
-      extractor:
-        mediaInfo?.originalUrl === target
-          ? mediaInfo.extractor
-          : isYouTubeUrl(target)
-            ? "Youtube"
-            : "Web",
-      mode: "preset",
-      presetId: "best",
-      container: "mp4",
-      qualityLabel: "Best MP4",
-    });
-  };
 
   const handleDownloadPreset = (
     preset: QualityPreset,
@@ -660,294 +588,196 @@ export function DownloaderWorkbench() {
     }
   };
 
-  const youtubeDetected = isYouTubeUrl(url);
   const isCookieError =
     inspectError != null && /cookie|bot|sign in|verification/i.test(inspectError);
 
+  const showIntro = !isInspecting && !mediaInfo && jobs.length === 0;
+
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden">
-      {/* Ambient gradient */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(ellipse_80%_50%_at_50%_-15%,oklch(0.6_0.2_285/0.18),transparent)]"
-      />
+    <div className="flex min-h-dvh flex-col">
+      <header className="mx-auto flex h-16 w-full max-w-2xl items-center justify-between px-4 sm:px-6">
+        <Link
+          href="/"
+          className="flex items-center gap-2 text-[15px] font-semibold tracking-tight"
+        >
+          <BrandLogo className="size-6" />
+          ClipSaver
+        </Link>
 
-      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <BrandLogo className="size-8 shrink-0 drop-shadow-sm" />
-            <span className="text-base font-semibold tracking-tight">
-              ClipSaver
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-1.5">
-            {health && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <span
-                      tabIndex={0}
-                      className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                  }
-                >
-                  <span
-                    className={`size-2 rounded-full ${
-                      health.ok ? "bg-emerald-500" : "bg-amber-500"
-                    }`}
-                  />
-                  <span className="hidden sm:inline">
-                    {health.ok ? "Online" : "Degraded"}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>
-                  yt-dlp {health.ytDlp ?? "missing"} · ffmpeg{" "}
-                  {health.ffmpeg ?? "missing"}
-                  {health.serverCookies ? " · server cookies on" : ""}
-                </TooltipContent>
-              </Tooltip>
+        <div className="flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="gap-1.5 text-muted-foreground"
+          >
+            Cookies
+            {cookiesText.trim() && (
+              <span aria-label="loaded" className="size-1.5 rounded-full bg-foreground" />
             )}
-
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-              onClick={toggleTheme}
-            >
-              {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-            </Button>
-          </div>
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={toggleTheme}
+            className="text-muted-foreground"
+          >
+            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </Button>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-14">
-        {/* Hero */}
-        <section className="space-y-6 text-center">
-          <div className="space-y-3">
-            <h1 className="text-balance text-3xl font-bold tracking-tight sm:text-5xl">
-              Paste a link.{" "}
-              <span className="bg-gradient-to-r from-indigo-500 via-violet-500 to-pink-500 bg-clip-text text-transparent">
-                Get the video.
-              </span>
-            </h1>
-            <p className="mx-auto max-w-xl text-pretty text-sm text-muted-foreground sm:text-base">
-              Download YouTube and 1,000+ other sites in up to 4K — or grab
-              just the audio as MP3.
-            </p>
-          </div>
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pb-16 sm:px-6">
+        <section
+          className={`transition-[padding] duration-500 ${
+            showIntro ? "pt-[14vh] sm:pt-[18vh]" : "pt-6 sm:pt-10"
+          }`}
+        >
+          {showIntro && (
+            <div className="mb-8 space-y-3">
+              <h1 className="text-[40px] leading-[1.05] font-semibold tracking-[-0.035em] sm:text-6xl">
+                Save any video.
+              </h1>
+              <p className="text-[15px] text-balance text-muted-foreground sm:text-base">
+                Paste a link from YouTube, TikTok, Instagram, X and more.
+              </p>
+            </div>
+          )}
 
-          <Card className="mx-auto max-w-3xl border-border/80 bg-card/80 shadow-xl shadow-primary/5 backdrop-blur-sm">
-            <CardContent className="space-y-3 p-3 sm:p-4">
-              <form
-                onSubmit={(e) => {
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void inspectUrl();
+            }}
+            className="group relative flex items-center rounded-2xl border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors focus-within:border-foreground/30"
+          >
+            <label htmlFor="url-input" className="sr-only">
+              Video link
+            </label>
+            <input
+              id="url-input"
+              ref={urlInputRef}
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onPaste={(e) => {
+                const text = e.clipboardData.getData("text");
+                if (looksLikeUrl(text)) {
                   e.preventDefault();
-                  void inspectUrl();
-                }}
-                className="flex flex-col gap-2.5 sm:flex-row"
-              >
-                <div className="relative flex-1">
-                  <div className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted-foreground">
-                    {youtubeDetected ? (
-                      <YouTubeIcon className="size-4 text-red-500" />
-                    ) : (
-                      <Link2 className="size-4" />
-                    )}
-                  </div>
-                  <Input
-                    ref={urlInputRef}
-                    type="url"
-                    inputMode="url"
-                    autoComplete="off"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    enterKeyHint="go"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    onPaste={(e) => {
-                      const text = e.clipboardData.getData("text");
-                      if (looksLikeUrl(text)) {
-                        e.preventDefault();
-                        acceptPastedUrl(text);
-                      }
-                    }}
-                    placeholder="Paste a YouTube or video link"
-                    aria-label="Video URL"
-                    className="h-12 pr-24 pl-10 text-base sm:text-sm"
-                  />
-                  <div className="absolute inset-y-0 right-2 flex items-center gap-1">
-                    {url && (
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label="Clear link"
-                        onClick={() => {
-                          setUrl("");
-                          setInspectError(null);
-                          urlInputRef.current?.focus();
-                        }}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void handlePasteClipboard()}
-                      className="gap-1"
-                    >
-                      {clipboardCopied ? (
-                        <Check className="size-3.5 text-emerald-500" />
-                      ) : (
-                        <ClipboardPaste className="size-3.5" />
-                      )}
-                      Paste
-                    </Button>
-                  </div>
-                </div>
+                  acceptPastedUrl(text);
+                }
+              }}
+              placeholder="Paste a link"
+              className="h-14 min-w-0 flex-1 bg-transparent pr-2 pl-4 text-base outline-none placeholder:text-muted-foreground/70 sm:pl-5"
+            />
 
-                <div className="flex gap-2">
-                  <Button
-                    type="submit"
-                    size="lg"
-                    disabled={isInspecting || !url.trim()}
-                    className="h-12 flex-1 gap-2 px-5 text-sm font-medium sm:flex-initial"
-                  >
-                    {isInspecting ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Search className="size-4" />
-                    )}
-                    {isInspecting ? "Checking…" : "Get video"}
-                  </Button>
-
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          size="lg"
-                          variant="outline"
-                          disabled={isStartingDownload || !url.trim()}
-                          onClick={handleQuickBestDownload}
-                          aria-label="Quick download in best quality"
-                          className="h-12 gap-1.5 px-3.5"
-                        />
-                      }
-                    >
-                      <Zap className="size-4 text-amber-500" />
-                      <span>Best</span>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      Skip options — download the best MP4 right away
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-              </form>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
-                <p className="text-[11px]">
-                  Works with {SUPPORTED_PLATFORMS.join(" · ")} & more
-                </p>
-
-                <button
+            <div className="flex shrink-0 items-center gap-1 pr-2">
+              {url ? (
+                <Button
                   type="button"
-                  onClick={() => setShowAdvanced((v) => !v)}
-                  aria-expanded={showAdvanced}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Clear"
+                  onClick={() => {
+                    setUrl("");
+                    setInspectError(null);
+                    urlInputRef.current?.focus();
+                  }}
+                  className="text-muted-foreground"
                 >
-                  <KeyRound className="size-3" />
-                  Cookies
-                  {cookiesText.trim() && (
-                    <span className="size-1.5 rounded-full bg-emerald-500" />
-                  )}
-                  {showAdvanced ? (
-                    <ChevronUp className="size-3" />
-                  ) : (
-                    <ChevronDown className="size-3" />
-                  )}
-                </button>
-              </div>
-
-              {showAdvanced && (
-                <CookiesPanel
-                  cookiesText={cookiesText}
-                  onChange={setCookiesText}
-                  remember={rememberCookies}
-                  onRememberChange={setRememberCookies}
-                  serverCookies={Boolean(health?.serverCookies)}
-                />
+                  <X className="size-4" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void handlePasteClipboard()}
+                  className="text-muted-foreground"
+                >
+                  Paste
+                </Button>
               )}
-            </CardContent>
-          </Card>
+              <Button
+                type="submit"
+                size="icon-lg"
+                aria-label="Get video"
+                disabled={isInspecting || !url.trim()}
+                className="size-10 rounded-xl"
+              >
+                {isInspecting ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="size-4" />
+                )}
+              </Button>
+            </div>
+          </form>
         </section>
 
+        {showAdvanced && (
+          <CookiesPanel
+            cookiesText={cookiesText}
+            onChange={setCookiesText}
+            remember={rememberCookies}
+            onRememberChange={setRememberCookies}
+            serverCookies={Boolean(health?.serverCookies)}
+            onClose={() => setShowAdvanced(false)}
+          />
+        )}
+
         {inspectError && (
-          <Alert
-            variant="destructive"
-            className="mx-auto max-w-3xl animate-in fade-in slide-in-from-top-1"
+          <div
+            role="alert"
+            className="animate-in fade-in rounded-2xl border border-destructive/25 bg-destructive/5 p-4 duration-200"
           >
-            <AlertCircle className="size-4" />
-            <AlertTitle>
-              {isCookieError ? "YouTube blocked this request" : "Couldn't get that video"}
-            </AlertTitle>
-            <AlertDescription className="space-y-3">
-              <p>{inspectError}</p>
-              <div className="flex flex-wrap gap-2">
-                {isCookieError && !showAdvanced && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowAdvanced(true)}
-                    className="gap-1.5"
-                  >
-                    <KeyRound className="size-3.5" />
-                    Add cookies
-                  </Button>
-                )}
-                {lastInspectedUrl && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={isInspecting}
-                    onClick={() => void inspectUrl(lastInspectedUrl)}
-                    className="gap-1.5"
-                  >
-                    <RotateCw className="size-3.5" />
-                    Try again
-                  </Button>
-                )}
-              </div>
-            </AlertDescription>
-          </Alert>
+            <p className="text-sm text-foreground">{inspectError}</p>
+            <div className="mt-3 flex gap-4 text-[13px] font-medium">
+              {lastInspectedUrl && (
+                <button
+                  type="button"
+                  disabled={isInspecting}
+                  onClick={() => void inspectUrl(lastInspectedUrl)}
+                  className="hover:underline disabled:opacity-50"
+                >
+                  Try again
+                </button>
+              )}
+              {isCookieError && !showAdvanced && (
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced(true)}
+                  className="hover:underline"
+                >
+                  Add cookies
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
         {isInspecting && (
-          <Card
+          <div
             aria-busy="true"
-            aria-label="Loading video details"
-            className="overflow-hidden border-border/70 bg-card/70"
+            aria-label="Loading video"
+            className="rounded-2xl border bg-card p-4 sm:p-5"
           >
-            <div className="grid gap-0 lg:grid-cols-[360px_1fr]">
-              <div className="space-y-4 p-5">
-                <Skeleton className="aspect-video w-full rounded-lg" />
-                <Skeleton className="h-5 w-4/5" />
-                <Skeleton className="h-4 w-1/2" />
-              </div>
-              <div className="space-y-4 p-5">
-                <Skeleton className="h-6 w-48" />
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {Array.from({ length: 6 }).map((_, idx) => (
-                    <Skeleton key={idx} className="h-16 w-full rounded-xl" />
-                  ))}
-                </div>
+            <div className="flex gap-4">
+              <Skeleton className="aspect-video w-32 shrink-0 rounded-lg sm:w-44" />
+              <div className="flex-1 space-y-2.5 py-1">
+                <Skeleton className="h-4 w-11/12" />
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-1/3" />
               </div>
             </div>
-          </Card>
+          </div>
         )}
 
         {!isInspecting && mediaInfo && (
@@ -967,51 +797,22 @@ export function DownloaderWorkbench() {
           onRetryJob={handleRetryJob}
           onClearFinished={handleClearFinished}
         />
-
-        {!isInspecting && !mediaInfo && jobs.length === 0 && !inspectError && (
-          <section
-            aria-label="How it works"
-            className="mx-auto grid w-full max-w-3xl gap-3 pt-2 sm:grid-cols-3"
-          >
-            {HOW_IT_WORKS.map((step, idx) => (
-              <div
-                key={step.title}
-                className="space-y-1.5 rounded-xl border border-border/60 bg-card/40 p-4 text-left"
-              >
-                <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary/15 font-mono text-xs font-semibold text-primary">
-                  {idx + 1}
-                </span>
-                <h3 className="text-sm font-medium">{step.title}</h3>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {step.body}
-                </p>
-              </div>
-            ))}
-          </section>
-        )}
       </main>
 
-      <footer className="border-t border-border/60 bg-background/60 py-5 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
-          <p className="flex items-center gap-1.5">
-            <span>Created by</span>
-            <a
-              href="https://github.com/mengleangyoeun"
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-foreground transition-colors hover:text-primary"
-            >
-              mengleangyoeun
-            </a>
-            <span className="text-muted-foreground/70">x</span>
-            <span className="bg-gradient-to-r from-indigo-400 via-violet-400 to-pink-400 bg-clip-text font-semibold text-transparent">
-              hydrogen
-            </span>
-          </p>
-          <p className="text-[11px] text-muted-foreground/80">
-            Only download content you have the right to use.
-          </p>
-        </div>
+      <footer className="mx-auto flex w-full max-w-2xl flex-col gap-1 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <span>
+          by{" "}
+          <a
+            href="https://github.com/mengleangyoeun"
+            target="_blank"
+            rel="noreferrer"
+            className="text-foreground hover:underline"
+          >
+            mengleangyoeun
+          </a>{" "}
+          × hydrogen
+        </span>
+        <span>Download only what you have rights to.</span>
       </footer>
     </div>
   );

@@ -1,20 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Download,
-  FileVideo,
-  Loader2,
-  RotateCw,
-  Trash2,
-  X,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ArrowDown, Film, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/formatters";
 import type { DownloadJob } from "@/lib/types";
 
@@ -57,12 +45,29 @@ function useNow(enabled: boolean) {
   return now;
 }
 
-function IndeterminateBar() {
-  return (
-    <div className="relative h-1 w-full overflow-hidden rounded-full bg-muted">
-      <div className="animate-indeterminate absolute inset-y-0 w-2/5 rounded-full bg-primary" />
-    </div>
-  );
+function statusLine(job: DownloadJob, now: number): string {
+  if (job.status === "queued" || job.status === "starting") {
+    const elapsed = now > job.createdAt ? ` · ${formatElapsed(now - job.createdAt)}` : "";
+    return `Preparing${elapsed}`;
+  }
+  if (job.status === "merging") return "Finishing up";
+  if (job.status === "downloading") {
+    return [
+      `${Math.round(job.percent)}%`,
+      job.downloadedBytes ? formatBytes(job.downloadedBytes) : null,
+      job.speed,
+      job.eta ? `${job.eta} left` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (job.status === "completed") {
+    return ["Saved", job.fileSize != null ? formatBytes(job.fileSize) : null]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (job.status === "cancelled") return "Cancelled";
+  return job.error ?? "Download failed";
 }
 
 export function DownloadQueue({
@@ -76,164 +81,107 @@ export function DownloadQueue({
   const finishedCount = jobs.length - activeCount;
   const now = useNow(activeCount > 0);
 
-  if (jobs.length === 0) {
-    return null;
-  }
+  if (jobs.length === 0) return null;
 
   return (
-    <Card className="border-border/70 bg-card/60 backdrop-blur-sm">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-        <div className="flex items-center gap-2.5">
-          <CardTitle className="text-base font-semibold">Downloads</CardTitle>
-          {activeCount > 0 ? (
-            <Badge className="gap-1 border-primary/25 bg-primary/15 text-primary">
-              <Loader2 className="size-3 animate-spin" />
-              {activeCount} active
-            </Badge>
-          ) : (
-            <Badge variant="secondary" className="font-mono text-xs">
-              {jobs.length}
-            </Badge>
-          )}
-        </div>
+    <section aria-label="Downloads" className="space-y-2">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="text-[13px] font-medium text-muted-foreground">
+          Downloads
+        </h2>
         {finishedCount > 0 && (
-          <Button
-            size="xs"
-            variant="ghost"
+          <button
+            type="button"
             onClick={onClearFinished}
-            className="text-muted-foreground"
+            className="text-[13px] text-muted-foreground hover:text-foreground"
           >
-            Clear finished
-          </Button>
+            Clear
+          </button>
         )}
-      </CardHeader>
+      </div>
 
-      <CardContent className="space-y-2.5" aria-live="polite">
+      <ul aria-live="polite" className="divide-y overflow-hidden rounded-2xl border bg-card">
         {jobs.map((job) => {
           const active = isActive(job);
-          const waitingOnServer =
-            active && (job.status === "starting" || job.status === "queued");
+          const preparing = job.status === "queued" || job.status === "starting";
+          const failed = job.status === "failed";
 
           return (
-            <div
-              key={job.id}
-              className="flex gap-3 rounded-xl border border-border/60 bg-background/50 p-3"
-            >
-              <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-muted sm:h-14 sm:w-24">
+            <li key={job.id} className="relative flex items-center gap-3 p-3">
+              <div className="relative aspect-video w-16 shrink-0 overflow-hidden rounded-md bg-muted">
                 {job.thumbnail ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={job.thumbnail}
                     alt=""
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
+                    className="size-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                    <FileVideo className="size-5 opacity-50" />
-                  </div>
-                )}
-                {job.status === "completed" && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/45">
-                    <CheckCircle2 className="size-5 text-emerald-400" />
-                  </div>
+                  <Film className="absolute inset-0 m-auto size-4 text-muted-foreground/50" />
                 )}
               </div>
 
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="line-clamp-1 text-sm font-medium">
-                      {job.title}
-                    </p>
-                    <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                      {job.qualityLabel} · {job.container}
-                    </p>
-                  </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{job.title}</p>
+                <p
+                  className={`truncate text-[13px] tabular-nums ${
+                    failed ? "text-destructive" : "text-muted-foreground"
+                  }`}
+                  title={failed ? (job.error ?? undefined) : undefined}
+                >
+                  {statusLine(job, now)}
+                </p>
+              </div>
+
+              <div className="flex shrink-0 items-center">
+                {job.status === "completed" && (
                   <Button
                     size="icon-sm"
                     variant="ghost"
-                    aria-label={active ? "Cancel download" : "Remove from list"}
-                    onClick={() => onRemoveJob(job.id)}
-                    className="-mt-1 -mr-1 text-muted-foreground hover:text-destructive"
+                    aria-label="Save again"
+                    onClick={() => onSaveFile(job.id, job.filename)}
                   >
-                    {active ? <X className="size-4" /> : <Trash2 className="size-4" />}
+                    <ArrowDown className="size-4" />
                   </Button>
-                </div>
-
-                {active && (
-                  <div className="space-y-1.5">
-                    {waitingOnServer ? (
-                      <IndeterminateBar />
-                    ) : (
-                      <Progress value={job.percent} className="w-full" />
-                    )}
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-muted-foreground">
-                      <span>
-                        {job.stage}
-                        {waitingOnServer &&
-                          now > job.createdAt &&
-                          ` · ${formatElapsed(now - job.createdAt)}`}
-                      </span>
-                      {!waitingOnServer && (
-                        <span className="font-mono">
-                          {Math.round(job.percent)}%
-                          {job.downloadedBytes
-                            ? ` · ${formatBytes(job.downloadedBytes)}`
-                            : ""}
-                          {job.speed ? ` · ${job.speed}` : ""}
-                          {job.eta ? ` · ${job.eta} left` : ""}
-                        </span>
-                      )}
-                    </div>
-                    {waitingOnServer && now - job.createdAt > 8000 && (
-                      <p className="text-[11px] text-muted-foreground/80">
-                        The server downloads and merges the file first — longer
-                        or higher-quality videos take a bit.
-                      </p>
-                    )}
-                  </div>
                 )}
-
-                {job.status === "completed" && (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-xs text-emerald-600 dark:text-emerald-400">
-                      Done
-                      {job.fileSize != null && ` · ${formatBytes(job.fileSize)}`}
-                    </span>
-                    <Button
-                      size="sm"
-                      onClick={() => onSaveFile(job.id, job.filename)}
-                      className="gap-1.5"
-                    >
-                      <Download className="size-3.5" />
-                      Save again
-                    </Button>
-                  </div>
+                {failed && (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Retry"
+                    onClick={() => onRetryJob(job.id)}
+                  >
+                    <RotateCw className="size-4" />
+                  </Button>
                 )}
-
-                {job.status === "failed" && (
-                  <div className="space-y-2">
-                    <div className="flex items-start gap-1.5 text-xs text-destructive">
-                      <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                      <span>{job.error ?? "Download failed."}</span>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => onRetryJob(job.id)}
-                      className="gap-1.5"
-                    >
-                      <RotateCw className="size-3.5" />
-                      Retry
-                    </Button>
-                  </div>
-                )}
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={active ? "Cancel" : "Remove"}
+                  onClick={() => onRemoveJob(job.id)}
+                  className="text-muted-foreground"
+                >
+                  <X className="size-4" />
+                </Button>
               </div>
-            </div>
+
+              {active && (
+                <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-muted">
+                  {preparing ? (
+                    <div className="animate-indeterminate h-full w-1/3 bg-foreground" />
+                  ) : (
+                    <div
+                      className="h-full bg-foreground transition-[width] duration-300"
+                      style={{ width: `${Math.max(2, job.percent)}%` }}
+                    />
+                  )}
+                </div>
+              )}
+            </li>
           );
         })}
-      </CardContent>
-    </Card>
+      </ul>
+    </section>
   );
 }

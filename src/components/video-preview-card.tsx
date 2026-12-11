@@ -1,36 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  CheckCircle2,
-  Clock,
-  Download,
-  ExternalLink,
-  Eye,
-  Film,
-  Headphones,
-  Loader2,
-  Music,
-  ListVideo,
-  User,
-  Video,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ArrowDown, Check, ChevronRight, Film, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  formatBytes,
-  formatCount,
-  formatUploadDate,
-} from "@/lib/formatters";
+import { formatBytes, formatCount } from "@/lib/formatters";
 import type {
   MediaFormat,
   MediaInfo,
@@ -46,398 +19,283 @@ interface VideoPreviewCardProps {
   onDownloadFormat: (format: MediaFormat, container: OutputContainer) => void;
 }
 
+type Kind = "video" | "audio";
+
+const RESOLUTION_NAMES: Record<string, string> = {
+  "2160": "4K",
+  "1440": "2K",
+  "1080": "Full HD",
+  "720": "HD",
+  "480": "SD",
+  "360": "Small",
+};
+
+function presetTitle(p: QualityPreset): string {
+  if (p.id === "best") return "Best";
+  if (p.id === "audio-mp3") return "MP3";
+  if (p.id === "audio-m4a") return "M4A";
+  return `${p.id}p`;
+}
+
+function presetDetail(p: QualityPreset): string {
+  if (p.id === "best") return p.maxHeight ? `${p.maxHeight}p, original` : "Original";
+  if (p.id === "audio-mp3") return "Plays everywhere";
+  if (p.id === "audio-m4a") return "Original audio, smaller";
+  const name = RESOLUTION_NAMES[p.id] ?? "";
+  return p.fps && p.fps >= 50 ? `${name} · ${p.fps}fps` : name;
+}
+
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  size = "md",
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+  label: string;
+  size?: "sm" | "md";
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="inline-flex rounded-lg bg-muted p-0.5"
+    >
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(o.value)}
+            className={`rounded-md font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-1.5 text-sm"
+            } ${
+              active
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function VideoPreviewCard({
   info,
   isStartingDownload,
   onDownloadPreset,
   onDownloadFormat,
 }: VideoPreviewCardProps) {
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(
-    info.presets[0]?.id ?? "best"
-  );
-  const [videoContainer, setVideoContainer] = useState<VideoContainer>("mp4");
-  const [formatFilter, setFormatFilter] = useState<
-    "all" | "video" | "audio"
-  >("all");
+  const [kind, setKind] = useState<Kind>("video");
+  const [container, setContainer] = useState<VideoContainer>("mp4");
+  const [selected, setSelected] = useState<Record<Kind, string>>({
+    video: "best",
+    audio: "audio-mp3",
+  });
 
   const presets = useMemo(
-    () => info.presets.filter((p) => p.available),
-    [info.presets]
+    () => info.presets.filter((p) => p.available && p.kind === kind),
+    [info.presets, kind]
   );
+  const active = presets.find((p) => p.id === selected[kind]) ?? presets[0];
+  const targetContainer: OutputContainer =
+    active?.kind === "audio" ? active.container : container;
 
-  const activePreset = useMemo(
-    () => presets.find((p) => p.id === selectedPresetId) ?? presets[0],
-    [presets, selectedPresetId]
-  );
-
-  const filteredFormats = useMemo(() => {
-    if (formatFilter === "video") {
-      return info.formats.filter((f) => f.hasVideo);
-    }
-    if (formatFilter === "audio") {
-      return info.formats.filter((f) => f.hasAudio && !f.hasVideo);
-    }
-    return info.formats;
-  }, [info.formats, formatFilter]);
-
-  const uploadDateLabel = formatUploadDate(info.uploadDate);
+  const meta = [
+    info.uploader,
+    info.isLive ? "Live" : info.durationString,
+    info.viewCount != null ? `${formatCount(info.viewCount)} views` : null,
+  ].filter(Boolean);
 
   return (
-    <Card className="overflow-hidden border-border/70 bg-card/70 shadow-xl backdrop-blur-sm">
-      <div className="grid gap-0 lg:grid-cols-[360px_1fr]">
-        {/* Left column: Thumbnail & metadata */}
-        <div className="flex flex-col border-b border-border/60 bg-muted/20 lg:border-r lg:border-b-0">
-          <div className="relative aspect-video w-full overflow-hidden bg-black/40">
-            {info.thumbnail ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={info.thumbnail}
-                alt={info.title}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                <Film className="size-10 opacity-40" />
-              </div>
-            )}
-            <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 pt-8">
-              <Badge
-                variant="secondary"
-                className="bg-black/75 text-white border-white/15 backdrop-blur-xs"
-              >
-                {info.extractor}
-              </Badge>
-              <Badge
-                variant="secondary"
-                className="gap-1 bg-black/75 font-mono text-white border-white/15 backdrop-blur-xs"
-              >
-                <Clock className="size-3" />
-                {info.isLive ? "LIVE" : info.durationString}
-              </Badge>
-            </div>
-          </div>
-
-          <div className="flex flex-1 flex-col justify-between gap-4 p-5">
-            <div className="space-y-2.5">
-              <h2 className="line-clamp-2 text-lg font-semibold leading-snug tracking-tight">
-                {info.title}
-              </h2>
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-                {info.uploader && (
-                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground/85">
-                    <User className="size-3.5 text-muted-foreground" />
-                    {info.uploader}
-                  </span>
-                )}
-                {info.viewCount != null && (
-                  <span className="inline-flex items-center gap-1">
-                    <Eye className="size-3.5" />
-                    {formatCount(info.viewCount)} views
-                  </span>
-                )}
-                {uploadDateLabel && <span>{uploadDateLabel}</span>}
-              </div>
-
-              {info.description && (
-                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-                  {info.description}
-                </p>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
-              <span className="font-mono">
-                {info.formats.length} streams detected
-              </span>
-              <a
-                href={info.webpageUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-primary hover:underline"
-              >
-                Open source
-                <ExternalLink className="size-3" />
-              </a>
-            </div>
-          </div>
+    <section
+      aria-label="Download options"
+      className="animate-in fade-in slide-in-from-bottom-2 overflow-hidden rounded-2xl border bg-card duration-300"
+    >
+      {/* Media */}
+      <div className="flex gap-4 p-4 sm:p-5">
+        <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-muted sm:w-44">
+          {info.thumbnail ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={info.thumbnail}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="size-full object-cover"
+            />
+          ) : (
+            <Film className="absolute inset-0 m-auto size-6 text-muted-foreground/50" />
+          )}
         </div>
-
-        {/* Right column: Quality & format selector */}
-        <div className="flex flex-col">
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
-            <div>
-              <CardTitle className="text-base font-semibold">
-                Choose quality
-              </CardTitle>
-              <p className="text-xs text-muted-foreground">
-                Video and audio are merged automatically.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Format</span>
-              <Select
-                value={videoContainer}
-                onValueChange={(value) => {
-                  if (
-                    value === "mp4" ||
-                    value === "mkv" ||
-                    value === "webm"
-                  ) {
-                    setVideoContainer(value);
-                  }
-                }}
-              >
-                <SelectTrigger className="w-[120px]" size="sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="mp4">MP4 (Best)</SelectItem>
-                  <SelectItem value="mkv">MKV</SelectItem>
-                  <SelectItem value="webm">WebM</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </CardHeader>
-
-          <CardContent className="flex-1 p-5">
-            <Tabs defaultValue="presets" className="space-y-4">
-              <TabsList className="grid w-full max-w-[320px] grid-cols-2">
-                <TabsTrigger value="presets" className="gap-1.5">
-                  <ListVideo className="size-3.5" />
-                  Quality
-                </TabsTrigger>
-                <TabsTrigger value="formats" className="gap-1.5">
-                  <Film className="size-3.5" />
-                  All streams ({info.formats.length})
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="presets" className="space-y-4">
-                <div
-                  role="radiogroup"
-                  aria-label="Download quality"
-                  className="grid gap-2 sm:grid-cols-2"
-                >
-                  {presets.map((preset) => {
-                    const isSelected = activePreset?.id === preset.id;
-                    const targetContainer =
-                      preset.kind === "audio"
-                        ? preset.container
-                        : videoContainer;
-
-                    return (
-                      <div key={preset.id} className="relative">
-                        <button
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          onClick={() => setSelectedPresetId(preset.id)}
-                          className={`flex w-full min-w-0 flex-col gap-1 rounded-xl border p-3 pr-14 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-                            isSelected
-                              ? "border-primary bg-primary/10 ring-1 ring-primary/30"
-                              : "border-border/70 bg-background/50 hover:border-border hover:bg-muted/40"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Badge
-                              variant={isSelected ? "default" : "secondary"}
-                              className="h-5 px-1.5 font-mono text-[10px]"
-                            >
-                              {preset.badge}
-                            </Badge>
-                            <span className="truncate text-sm font-medium">
-                              {preset.label}
-                            </span>
-                          </span>
-                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-                            <span className="inline-flex items-center gap-1 uppercase">
-                              {preset.kind === "audio" ? (
-                                <Headphones className="size-3" />
-                              ) : (
-                                <Video className="size-3" />
-                              )}
-                              {targetContainer}
-                            </span>
-                            {preset.fps && preset.fps >= 50 && (
-                              <span>{preset.fps}fps</span>
-                            )}
-                            {preset.estimatedBytes && (
-                              <span className="font-mono text-foreground/75">
-                                ~{formatBytes(preset.estimatedBytes)}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-
-                        <Button
-                          size="icon"
-                          variant={isSelected ? "default" : "secondary"}
-                          disabled={isStartingDownload}
-                          aria-label={`Download ${preset.label}`}
-                          onClick={() => {
-                            setSelectedPresetId(preset.id);
-                            onDownloadPreset(preset, targetContainer);
-                          }}
-                          className="absolute top-1/2 right-2.5 -translate-y-1/2"
-                        >
-                          {isStartingDownload && isSelected ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <Download className="size-4" />
-                          )}
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {activePreset && (
-                  <div className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-card/95 p-3 shadow-lg backdrop-blur-md sm:static sm:bg-muted/30 sm:shadow-none">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2 text-sm font-medium">
-                        <CheckCircle2 className="size-4 shrink-0 text-primary" />
-                        <span className="truncate">{activePreset.label}</span>
-                      </div>
-                      <p className="hidden text-xs text-muted-foreground sm:block">
-                        {activePreset.description}
-                        {activePreset.codecSummary
-                          ? ` · ${activePreset.codecSummary}`
-                          : ""}
-                      </p>
-                      {activePreset.estimatedBytes ? (
-                        <p className="font-mono text-[11px] text-muted-foreground sm:hidden">
-                          ~{formatBytes(activePreset.estimatedBytes)} ·{" "}
-                          {activePreset.kind === "audio"
-                            ? activePreset.container
-                            : videoContainer}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    <Button
-                      size="lg"
-                      disabled={isStartingDownload}
-                      className="h-10 shrink-0 gap-2 px-4 font-medium"
-                      onClick={() =>
-                        onDownloadPreset(
-                          activePreset,
-                          activePreset.kind === "audio"
-                            ? activePreset.container
-                            : videoContainer
-                        )
-                      }
-                    >
-                      {isStartingDownload ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Download className="size-4" />
-                      )}
-                      Download
-                    </Button>
-                  </div>
-                )}
-              </TabsContent>
-
-              <TabsContent value="formats" className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    {(["all", "video", "audio"] as const).map((filter) => (
-                      <Button
-                        key={filter}
-                        size="xs"
-                        variant={formatFilter === filter ? "default" : "outline"}
-                        onClick={() => setFormatFilter(filter)}
-                        className="capitalize"
-                      >
-                        {filter === "all"
-                          ? "All Streams"
-                          : filter === "video"
-                            ? "Video"
-                            : "Audio Only"}
-                      </Button>
-                    ))}
-                  </div>
-                  <span className="text-xs text-muted-foreground">
-                    Video-only streams auto-merge with best audio
-                  </span>
-                </div>
-
-                <div className="max-h-[420px] space-y-1.5 overflow-y-auto overscroll-contain pr-1">
-                  {filteredFormats.map((fmt) => {
-                    const targetContainer = fmt.hasVideo
-                      ? videoContainer
-                      : ((fmt.ext === "m4a" || fmt.ext === "opus" || fmt.ext === "mp3"
-                          ? fmt.ext
-                          : "m4a") as OutputContainer);
-
-                    return (
-                      <div
-                        key={fmt.formatId}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/40 px-3 py-2 text-xs hover:bg-muted/40"
-                      >
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <Badge
-                            variant="outline"
-                            className="w-14 justify-center font-mono text-[10px]"
-                          >
-                            {fmt.formatId}
-                          </Badge>
-                          <span className="inline-flex items-center gap-1 font-medium">
-                            {fmt.hasVideo ? (
-                              <Video className="size-3.5 text-primary" />
-                            ) : (
-                              <Music className="size-3.5 text-emerald-400" />
-                            )}
-                            {fmt.height ? `${fmt.height}p` : fmt.resolution}
-                            {fmt.fps && fmt.fps > 30 ? ` ${fmt.fps}fps` : ""}
-                          </span>
-                          <Badge variant="secondary" className="font-mono text-[10px] uppercase">
-                            {fmt.ext}
-                          </Badge>
-                          <span className="text-muted-foreground">
-                            {[fmt.vcodec, fmt.acodec].filter(Boolean).join(" / ") ||
-                              fmt.formatNote ||
-                              "Stream"}
-                          </span>
-                          {fmt.hasVideo && !fmt.hasAudio && (
-                            <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-400">
-                              +best audio
-                            </span>
-                          )}
-                          {fmt.dynamicRange && fmt.dynamicRange !== "SDR" && (
-                            <span className="rounded bg-purple-500/10 px-1.5 py-0.5 text-[10px] text-purple-300">
-                              {fmt.dynamicRange}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-3">
-                          <span className="w-16 text-right font-mono text-muted-foreground">
-                            {formatBytes(fmt.filesize)}
-                          </span>
-                          <Button
-                            size="xs"
-                            variant="secondary"
-                            disabled={isStartingDownload}
-                            onClick={() => onDownloadFormat(fmt, targetContainer)}
-                            className="gap-1"
-                          >
-                            <Download className="size-3" />
-                            Get
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </TabsContent>
-            </Tabs>
-          </CardContent>
+        <div className="min-w-0 py-0.5">
+          <h2 className="line-clamp-2 text-[15px] leading-snug font-medium sm:text-base">
+            {info.title}
+          </h2>
+          <p className="mt-1.5 truncate text-[13px] text-muted-foreground">
+            {meta.join(" · ")}
+          </p>
         </div>
       </div>
-    </Card>
+
+      <div className="border-t" />
+
+      {/* Options */}
+      <div className="space-y-4 p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <Segmented
+            label="Download type"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: "video", label: "Video" },
+              { value: "audio", label: "Audio" },
+            ]}
+          />
+          {kind === "video" && (
+            <Segmented
+              label="File format"
+              size="sm"
+              value={container}
+              onChange={setContainer}
+              options={[
+                { value: "mp4", label: "MP4" },
+                { value: "mkv", label: "MKV" },
+                { value: "webm", label: "WebM" },
+              ]}
+            />
+          )}
+        </div>
+
+        <div role="radiogroup" aria-label="Quality" className="space-y-1">
+          {presets.map((p) => {
+            const isActive = active?.id === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                onClick={() => setSelected((s) => ({ ...s, [kind]: p.id }))}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  isActive ? "bg-muted" : "hover:bg-muted/60"
+                }`}
+              >
+                <span
+                  className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    isActive
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-input"
+                  }`}
+                >
+                  {isActive && <Check className="size-2.5" strokeWidth={3.5} />}
+                </span>
+                <span className="w-14 text-sm font-medium tabular-nums">
+                  {presetTitle(p)}
+                </span>
+                <span className="flex-1 truncate text-[13px] text-muted-foreground">
+                  {presetDetail(p)}
+                </span>
+                {p.estimatedBytes ? (
+                  <span className="text-[13px] text-muted-foreground tabular-nums">
+                    {formatBytes(p.estimatedBytes)}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        {active && (
+          <Button
+            size="lg"
+            disabled={isStartingDownload}
+            onClick={() => onDownloadPreset(active, targetContainer)}
+            className="h-11 w-full gap-2 rounded-xl text-sm"
+          >
+            {isStartingDownload ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <ArrowDown className="size-4" />
+            )}
+            Download {presetTitle(active)} · {targetContainer.toUpperCase()}
+          </Button>
+        )}
+
+        <AllFormats
+          formats={info.formats}
+          container={container}
+          disabled={isStartingDownload}
+          onDownload={onDownloadFormat}
+        />
+      </div>
+    </section>
+  );
+}
+
+function AllFormats({
+  formats,
+  container,
+  disabled,
+  onDownload,
+}: {
+  formats: MediaFormat[];
+  container: VideoContainer;
+  disabled: boolean;
+  onDownload: (format: MediaFormat, container: OutputContainer) => void;
+}) {
+  if (formats.length === 0) return null;
+  return (
+    <details className="group">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:underline [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+        All formats
+        <span className="tabular-nums">({formats.length})</span>
+      </summary>
+
+      <ul className="mt-3 max-h-80 divide-y overflow-y-auto overscroll-contain rounded-xl border text-[13px]">
+        {formats.map((f) => {
+          const target: OutputContainer = f.hasVideo
+            ? container
+            : f.ext === "m4a" || f.ext === "opus" || f.ext === "mp3"
+              ? (f.ext as OutputContainer)
+              : "m4a";
+          const quality = f.height
+            ? `${f.height}p${f.fps && f.fps > 30 ? f.fps : ""}`
+            : "Audio";
+          const codecs = [f.vcodec, f.acodec].filter(Boolean).join(" + ");
+          return (
+            <li key={f.formatId} className="flex items-center gap-3 px-3 py-2">
+              <span className="w-16 font-medium tabular-nums">{quality}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                {f.ext.toUpperCase()}
+                {codecs ? ` · ${codecs}` : ""}
+                {f.hasVideo && !f.hasAudio ? " · adds audio" : ""}
+              </span>
+              <span className="hidden w-16 text-right text-muted-foreground tabular-nums sm:block">
+                {formatBytes(f.filesize)}
+              </span>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                disabled={disabled}
+                aria-label={`Download ${quality} ${f.ext}`}
+                onClick={() => onDownload(f, target)}
+              >
+                <ArrowDown className="size-3.5" />
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }

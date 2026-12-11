@@ -1,14 +1,6 @@
 "use client";
 
 import { useMemo, useRef } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  FileUp,
-  Server,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { analyzeCookies } from "@/lib/cookies";
 
@@ -18,13 +10,14 @@ interface CookiesPanelProps {
   remember: boolean;
   onRememberChange: (remember: boolean) => void;
   serverCookies: boolean;
+  onClose: () => void;
 }
 
 const EXPORT_STEPS = [
-  "Open a private / incognito window and sign in to youtube.com.",
-  "Use a “Get cookies.txt LOCALLY” extension (allow it in incognito) to export youtube.com cookies.",
-  "Close the private window right away — otherwise YouTube rotates the cookies and they stop working.",
-  "Upload the .txt file here.",
+  "Open a private window and sign in to YouTube.",
+  "In the same tab, go to youtube.com/robots.txt.",
+  "Export cookies with the “Get cookies.txt LOCALLY” extension.",
+  "Close the private window right away, then upload the file here.",
 ];
 
 export function CookiesPanel({
@@ -33,6 +26,7 @@ export function CookiesPanel({
   remember,
   onRememberChange,
   serverCookies,
+  onClose,
 }: CookiesPanelProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const summary = useMemo(
@@ -41,24 +35,29 @@ export function CookiesPanel({
   );
 
   return (
-    <div className="space-y-3 rounded-xl border border-border/60 bg-muted/30 p-3.5 text-left">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-0.5">
-          <p className="text-sm font-medium">YouTube cookies</p>
-          <p className="text-xs text-muted-foreground">
-            Only needed when YouTube blocks the server with a “not a bot”
-            check. Sent only with your request, never stored on the server.
+    <section
+      aria-label="YouTube cookies"
+      className="animate-in fade-in slide-in-from-top-1 space-y-4 rounded-2xl border bg-card p-4 text-left duration-200 sm:p-5"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-medium">YouTube cookies</h2>
+          <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+            Only needed if YouTube blocks a download. Sent with your request,
+            never stored on the server.
+            {serverCookies && " The server already has its own cookies set."}
           </p>
         </div>
-        {serverCookies && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-background/70 px-2 py-1 text-[11px] text-muted-foreground ring-1 ring-border">
-            <Server className="size-3" />
-            Server cookies configured
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[13px] text-muted-foreground hover:text-foreground"
+        >
+          Done
+        </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <input
           ref={fileRef}
           type="file"
@@ -72,65 +71,48 @@ export function CookiesPanel({
         />
         <Button
           type="button"
-          size="sm"
           variant="outline"
           onClick={() => fileRef.current?.click()}
-          className="gap-1.5"
+          className="rounded-lg"
         >
-          <FileUp className="size-3.5" />
-          {cookiesText ? "Replace cookies.txt" : "Upload cookies.txt"}
+          {cookiesText ? "Replace file" : "Upload cookies.txt"}
         </Button>
         {cookiesText && (
-          <Button
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
             onClick={() => onChange("")}
-            className="gap-1.5 text-muted-foreground hover:text-destructive"
+            className="text-[13px] text-muted-foreground hover:text-destructive"
           >
-            <Trash2 className="size-3.5" />
             Remove
-          </Button>
+          </button>
         )}
-        <label className="ml-auto inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground select-none">
+        <label className="ml-auto inline-flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground select-none">
           <input
             type="checkbox"
             checked={remember}
             onChange={(e) => onRememberChange(e.target.checked)}
-            className="size-3.5 accent-[var(--primary)]"
+            className="size-3.5 accent-foreground"
           />
           Remember on this device
         </label>
       </div>
 
       {summary && (
-        <div
-          className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${
-            summary.problem
-              ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
-              : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+        <p
+          className={`text-[13px] ${
+            summary.problem ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
           }`}
         >
-          {summary.problem ? (
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          ) : (
-            <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
-          )}
-          <span>
-            {summary.problem ??
-              `Looks good — ${summary.youtube} YouTube cookies with a signed-in session.`}
-            {summary.expired > 0 &&
-              ` ${summary.expired} cookie${summary.expired === 1 ? " has" : "s have"} expired.`}
-          </span>
-        </div>
+          {summary.problem ??
+            `${summary.youtube} YouTube cookies loaded, signed in.`}
+          {summary.expired > 0 &&
+            ` ${summary.expired} ${summary.expired === 1 ? "has" : "have"} expired.`}
+        </p>
       )}
 
-      <details className="group rounded-lg text-xs">
+      <details className="group text-[13px]">
         <summary className="cursor-pointer list-none text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="size-3.5" />
-            How do I get a cookies.txt that keeps working?
-          </span>
+          How to export cookies that keep working
         </summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
           {EXPORT_STEPS.map((step) => (
@@ -138,21 +120,6 @@ export function CookiesPanel({
           ))}
         </ol>
       </details>
-
-      <details className="text-xs">
-        <summary className="cursor-pointer list-none text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-          Paste cookie text instead
-        </summary>
-        <textarea
-          aria-label="Cookies text"
-          value={cookiesText}
-          onChange={(e) => onChange(e.target.value)}
-          rows={4}
-          spellCheck={false}
-          placeholder="# Netscape HTTP Cookie File"
-          className="mt-2 w-full rounded-md border border-input bg-background/70 px-3 py-2 font-mono text-[11px] outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
-        />
-      </details>
-    </div>
+    </section>
   );
 }

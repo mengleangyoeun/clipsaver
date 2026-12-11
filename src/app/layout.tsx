@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ClipSaver — Save Videos in High Quality",
+  title: "ClipSaver — Save any video",
   description:
     "Paste any YouTube or social video link to inspect formats and download up to 4K/8K MP4 or crisp MP3/M4A audio.",
 };
@@ -29,7 +29,7 @@ export const viewport: Viewport = {
 };
 
 // Applies the saved theme before first paint so there's no light/dark flash.
-const themeScript = `try{var t=localStorage.getItem("mg-theme");if(t==="light"){document.documentElement.classList.remove("dark")}}catch(e){}`;
+const themeScript = `try{var t=localStorage.getItem("cs-theme");if(t==="light"){document.documentElement.classList.remove("dark")}}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
