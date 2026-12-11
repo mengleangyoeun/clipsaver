@@ -17,7 +17,7 @@ import {
   extractionStrategies,
   finalExtractionError,
   hasInvalidCookiesWarning,
-  isBotCheckError,
+  isRetryableYouTubeError,
   resolveEffectiveCookies,
   validateMediaUrl,
 } from "@/lib/ytdlp";
@@ -153,7 +153,7 @@ export async function POST(request: Request) {
         break;
       }
       lastStderr = result.stderr;
-      if (!isBotCheckError(result.stderr)) break;
+      if (!isRetryableYouTubeError(result.stderr)) break;
       await clearPartialOutput(workDir);
     }
 

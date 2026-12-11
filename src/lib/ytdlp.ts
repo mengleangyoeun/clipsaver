@@ -113,6 +113,16 @@ export function isBotCheckError(stderr: string): boolean {
   return BOT_CHECK_PATTERN.test(stderr);
 }
 
+/** YouTube failures worth retrying with a different player client. */
+export function isRetryableYouTubeError(stderr: string): boolean {
+  return (
+    BOT_CHECK_PATTERN.test(stderr) ||
+    /Failed to extract any player response|Requested format is not available|HTTP Error 403/i.test(
+      stderr
+    )
+  );
+}
+
 export function hasInvalidCookiesWarning(stderr: string): boolean {
   return COOKIES_INVALID_PATTERN.test(stderr);
 }
@@ -560,7 +570,7 @@ export async function fetchMediaInfo(
         break;
       }
       lastStderr = result.stderr;
-      if (!isBotCheckError(result.stderr)) break;
+      if (!isRetryableYouTubeError(result.stderr)) break;
     }
 
     if (!stdout) {
