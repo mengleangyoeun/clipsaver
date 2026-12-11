@@ -23,6 +23,7 @@ import type {
 import { BrandLogo } from "./brand-logo";
 import { CookiesPanel } from "./cookies-panel";
 import { DownloadQueue } from "./download-queue";
+import { PlatformIcons } from "./platform-icons";
 import { VideoPreviewCard } from "./video-preview-card";
 
 interface HealthInfo {
@@ -641,7 +642,7 @@ export function DownloaderWorkbench() {
                 Save any video.
               </h1>
               <p className="text-[15px] text-balance text-muted-foreground sm:text-base">
-                Paste a link from YouTube, TikTok, Instagram, X and more.
+                Paste a link. Get the video or audio in full quality.
               </p>
             </div>
           )}
@@ -720,6 +721,8 @@ export function DownloaderWorkbench() {
               </Button>
             </div>
           </form>
+
+          {showIntro && <PlatformIcons className="mt-6 px-1" />}
         </section>
 
         {showAdvanced && (
