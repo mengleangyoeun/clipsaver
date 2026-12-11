@@ -178,7 +178,7 @@ export function DownloaderWorkbench() {
   // Reflect overall progress in the tab title.
   useEffect(() => {
     const active = jobs.filter((j) => ACTIVE_STATUSES.has(j.status));
-    const base = "MediaGrab — High-Quality Video Downloader";
+    const base = "ClipSaver — Save Videos in High Quality";
     if (active.length === 0) {
       document.title = base;
       return;
@@ -186,7 +186,7 @@ export function DownloaderWorkbench() {
     const avg = Math.round(
       active.reduce((sum, j) => sum + j.percent, 0) / active.length
     );
-    document.title = `(${avg}%) Downloading… — MediaGrab`;
+    document.title = `(${avg}%) Downloading… — ClipSaver`;
   }, [jobs]);
 
   const triggerFileSave = useCallback(
@@ -677,7 +677,7 @@ export function DownloaderWorkbench() {
           <Link href="/" className="flex items-center gap-2.5">
             <BrandLogo className="size-8 shrink-0 drop-shadow-sm" />
             <span className="text-base font-semibold tracking-tight">
-              MediaGrab
+              ClipSaver
             </span>
           </Link>
 

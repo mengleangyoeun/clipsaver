@@ -9,7 +9,7 @@ export function BrandLogo({ className = "size-8" }: { className?: string }) {
     >
       <defs>
         <linearGradient
-          id="mediagrab-logo-grad"
+          id="clipsaver-logo-grad"
           x1="8"
           y1="6"
           x2="56"
@@ -27,7 +27,7 @@ export function BrandLogo({ className = "size-8" }: { className?: string }) {
         width="56"
         height="56"
         rx="16"
-        fill="url(#mediagrab-logo-grad)"
+        fill="url(#clipsaver-logo-grad)"
       />
       <rect
         x="6"

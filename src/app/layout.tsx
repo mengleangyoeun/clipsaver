@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MediaGrab — High-Quality Video Downloader",
+  title: "ClipSaver — Save Videos in High Quality",
   description:
     "Paste any YouTube or social video link to inspect formats and download up to 4K/8K MP4 or crisp MP3/M4A audio.",
 };
