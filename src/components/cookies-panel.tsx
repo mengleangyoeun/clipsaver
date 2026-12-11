@@ -11,6 +11,7 @@ interface CookiesPanelProps {
   onRememberChange: (remember: boolean) => void;
   serverCookies: boolean;
   onClose: () => void;
+  className?: string;
 }
 
 const EXPORT_STEPS = [
@@ -27,6 +28,7 @@ export function CookiesPanel({
   onRememberChange,
   serverCookies,
   onClose,
+  className = "",
 }: CookiesPanelProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const summary = useMemo(
@@ -37,7 +39,7 @@ export function CookiesPanel({
   return (
     <section
       aria-label="YouTube cookies"
-      className="animate-in fade-in slide-in-from-top-1 space-y-4 rounded-2xl border bg-card p-4 text-left duration-200 sm:p-5"
+      className={`${className} animate-in fade-in slide-in-from-top-1 space-y-4 rounded-2xl border bg-card p-4 text-left duration-200 sm:p-5`}
     >
       <div className="flex items-start justify-between gap-4">
         <div>

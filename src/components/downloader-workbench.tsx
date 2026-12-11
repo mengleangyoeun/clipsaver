@@ -593,10 +593,12 @@ export function DownloaderWorkbench() {
     inspectError != null && /cookie|bot|sign in|verification/i.test(inspectError);
 
   const showIntro = !isInspecting && !mediaInfo && jobs.length === 0;
+  // Landing stays a narrow centered column; results use the full width on desktop.
+  const column = showIntro ? "mx-auto w-full max-w-2xl" : "w-full";
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="mx-auto flex h-16 w-full max-w-2xl items-center justify-between px-4 sm:px-6">
+      <header className="mx-auto flex h-14 w-full max-w-5xl items-center sm:h-16 justify-between px-4 sm:px-6">
         <Link
           href="/"
           className="flex items-center gap-2 text-[15px] font-semibold tracking-tight"
@@ -630,18 +632,18 @@ export function DownloaderWorkbench() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pb-16 sm:px-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 pb-16 sm:px-6 lg:gap-5">
         <section
-          className={`transition-[padding] duration-500 ${
-            showIntro ? "pt-[14vh] sm:pt-[18vh]" : "pt-6 sm:pt-10"
+          className={`${column} transition-[padding] duration-500 ${
+            showIntro ? "pt-[12vh] sm:pt-[16vh] lg:pt-[20vh]" : "pt-2 sm:pt-6 lg:pt-8"
           }`}
         >
           {showIntro && (
-            <div className="mb-8 space-y-3">
-              <h1 className="text-[40px] leading-[1.05] font-semibold tracking-[-0.035em] sm:text-6xl">
+            <div className="mb-8 space-y-3 lg:mb-10 lg:text-center">
+              <h1 className="text-[42px] leading-[1.02] font-semibold tracking-[-0.04em] sm:text-6xl lg:text-7xl">
                 Save any video.
               </h1>
-              <p className="text-[15px] text-balance text-muted-foreground sm:text-base">
+              <p className="text-[15px] text-balance text-muted-foreground sm:text-base lg:text-lg">
                 Paste a link. Get the video or audio in full quality.
               </p>
             </div>
@@ -722,11 +724,14 @@ export function DownloaderWorkbench() {
             </div>
           </form>
 
-          {showIntro && <PlatformIcons className="mt-6 px-1" />}
+          {showIntro && (
+            <PlatformIcons className="mt-6 px-1 lg:mt-8 lg:justify-center" />
+          )}
         </section>
 
         {showAdvanced && (
           <CookiesPanel
+            className={column}
             cookiesText={cookiesText}
             onChange={setCookiesText}
             remember={rememberCookies}
@@ -739,7 +744,7 @@ export function DownloaderWorkbench() {
         {inspectError && (
           <div
             role="alert"
-            className="animate-in fade-in rounded-2xl border border-destructive/25 bg-destructive/5 p-4 duration-200"
+            className={`${column} animate-in fade-in rounded-2xl border border-destructive/25 bg-destructive/5 p-4 duration-200`}
           >
             <p className="text-sm text-foreground">{inspectError}</p>
             <div className="mt-3 flex gap-4 text-[13px] font-medium">
@@ -770,15 +775,21 @@ export function DownloaderWorkbench() {
           <div
             aria-busy="true"
             aria-label="Loading video"
-            className="rounded-2xl border bg-card p-4 sm:p-5"
+            className="-mx-4 border-y bg-card sm:mx-0 sm:rounded-2xl sm:border lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]"
           >
-            <div className="flex gap-4">
-              <Skeleton className="aspect-video w-32 shrink-0 rounded-lg sm:w-44" />
+            <div className="flex gap-4 p-4 sm:p-5 lg:flex-col lg:border-r lg:p-6">
+              <Skeleton className="aspect-video w-32 shrink-0 rounded-lg sm:w-44 lg:w-full lg:rounded-xl" />
               <div className="flex-1 space-y-2.5 py-1">
-                <Skeleton className="h-4 w-11/12" />
-                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-11/12 lg:h-5" />
+                <Skeleton className="h-4 w-2/3 lg:h-5" />
                 <Skeleton className="h-3 w-1/3" />
               </div>
+            </div>
+            <div className="hidden space-y-3 p-6 lg:block">
+              <Skeleton className="h-9 w-40 rounded-lg" />
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-10 w-full rounded-xl" />
+              ))}
             </div>
           </div>
         )}
@@ -802,7 +813,7 @@ export function DownloaderWorkbench() {
         />
       </main>
 
-      <footer className="mx-auto flex w-full max-w-2xl flex-col gap-1 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <footer className="mx-auto flex w-full max-w-5xl flex-col gap-1 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <span>
           by{" "}
           <a

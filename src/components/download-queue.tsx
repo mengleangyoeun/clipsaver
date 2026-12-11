@@ -100,15 +100,18 @@ export function DownloadQueue({
         )}
       </div>
 
-      <ul aria-live="polite" className="divide-y overflow-hidden rounded-2xl border bg-card">
+      <ul
+        aria-live="polite"
+        className="-mx-4 divide-y overflow-hidden border-y bg-card sm:mx-0 sm:rounded-2xl sm:border"
+      >
         {jobs.map((job) => {
           const active = isActive(job);
           const preparing = job.status === "queued" || job.status === "starting";
           const failed = job.status === "failed";
 
           return (
-            <li key={job.id} className="relative flex items-center gap-3 p-3">
-              <div className="relative aspect-video w-16 shrink-0 overflow-hidden rounded-md bg-muted">
+            <li key={job.id} className="relative flex items-center gap-3 px-4 py-3 sm:px-3">
+              <div className="relative aspect-video w-20 shrink-0 sm:w-16 lg:w-24 overflow-hidden rounded-md bg-muted">
                 {job.thumbnail ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
