@@ -11,7 +11,7 @@ import {
   Headphones,
   Loader2,
   Music,
-  Sparkles,
+  ListVideo,
   User,
   Video,
 } from "lucide-react";
@@ -25,7 +25,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   formatBytes,
@@ -61,10 +60,14 @@ export function VideoPreviewCard({
     "all" | "video" | "audio"
   >("all");
 
+  const presets = useMemo(
+    () => info.presets.filter((p) => p.available),
+    [info.presets]
+  );
+
   const activePreset = useMemo(
-    () =>
-      info.presets.find((p) => p.id === selectedPresetId) ?? info.presets[0],
-    [info.presets, selectedPresetId]
+    () => presets.find((p) => p.id === selectedPresetId) ?? presets[0],
+    [presets, selectedPresetId]
   );
 
   const filteredFormats = useMemo(() => {
@@ -166,16 +169,15 @@ export function VideoPreviewCard({
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
             <div>
               <CardTitle className="text-base font-semibold">
-                Choose Download Quality
+                Choose quality
               </CardTitle>
               <p className="text-xs text-muted-foreground">
-                High-resolution streams automatically merge best video + audio
-                via FFmpeg.
+                Video and audio are merged automatically.
               </p>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Container:</span>
+              <span className="text-xs text-muted-foreground">Format</span>
               <Select
                 value={videoContainer}
                 onValueChange={(value) => {
@@ -204,18 +206,22 @@ export function VideoPreviewCard({
             <Tabs defaultValue="presets" className="space-y-4">
               <TabsList className="grid w-full max-w-[320px] grid-cols-2">
                 <TabsTrigger value="presets" className="gap-1.5">
-                  <Sparkles className="size-3.5" />
-                  Smart Presets
+                  <ListVideo className="size-3.5" />
+                  Quality
                 </TabsTrigger>
                 <TabsTrigger value="formats" className="gap-1.5">
                   <Film className="size-3.5" />
-                  Raw Streams ({info.formats.length})
+                  All streams ({info.formats.length})
                 </TabsTrigger>
               </TabsList>
 
               <TabsContent value="presets" className="space-y-4">
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {info.presets.map((preset) => {
+                <div
+                  role="radiogroup"
+                  aria-label="Download quality"
+                  className="grid gap-2 sm:grid-cols-2"
+                >
+                  {presets.map((preset) => {
                     const isSelected = activePreset?.id === preset.id;
                     const targetContainer =
                       preset.kind === "audio"
@@ -223,25 +229,19 @@ export function VideoPreviewCard({
                         : videoContainer;
 
                     return (
-                      <div
-                        key={preset.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setSelectedPresetId(preset.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setSelectedPresetId(preset.id);
-                          }
-                        }}
-                        className={`group flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all ${
-                          isSelected
-                            ? "border-primary bg-primary/10 ring-2 ring-primary/20"
-                            : "border-border/70 bg-background/50 hover:border-border hover:bg-muted/40"
-                        }`}
-                      >
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex items-center gap-2">
+                      <div key={preset.id} className="relative">
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          onClick={() => setSelectedPresetId(preset.id)}
+                          className={`flex w-full min-w-0 flex-col gap-1 rounded-xl border p-3 pr-14 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+                            isSelected
+                              ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                              : "border-border/70 bg-background/50 hover:border-border hover:bg-muted/40"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
                             <Badge
                               variant={isSelected ? "default" : "secondary"}
                               className="h-5 px-1.5 font-mono text-[10px]"
@@ -251,8 +251,8 @@ export function VideoPreviewCard({
                             <span className="truncate text-sm font-medium">
                               {preset.label}
                             </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                          </span>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                             <span className="inline-flex items-center gap-1 uppercase">
                               {preset.kind === "audio" ? (
                                 <Headphones className="size-3" />
@@ -264,34 +264,29 @@ export function VideoPreviewCard({
                             {preset.fps && preset.fps >= 50 && (
                               <span>{preset.fps}fps</span>
                             )}
-                            {preset.codecSummary && (
-                              <span className="truncate">
-                                {preset.codecSummary}
-                              </span>
-                            )}
                             {preset.estimatedBytes && (
                               <span className="font-mono text-foreground/75">
                                 ~{formatBytes(preset.estimatedBytes)}
                               </span>
                             )}
-                          </div>
-                        </div>
+                          </span>
+                        </button>
 
                         <Button
-                          size="icon-sm"
+                          size="icon"
                           variant={isSelected ? "default" : "secondary"}
                           disabled={isStartingDownload}
                           aria-label={`Download ${preset.label}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
                             setSelectedPresetId(preset.id);
                             onDownloadPreset(preset, targetContainer);
                           }}
+                          className="absolute top-1/2 right-2.5 -translate-y-1/2"
                         >
                           {isStartingDownload && isSelected ? (
-                            <Loader2 className="size-3.5 animate-spin" />
+                            <Loader2 className="size-4 animate-spin" />
                           ) : (
-                            <Download className="size-3.5" />
+                            <Download className="size-4" />
                           )}
                         </Button>
                       </div>
@@ -299,32 +294,33 @@ export function VideoPreviewCard({
                   })}
                 </div>
 
-                <Separator />
-
                 {activePreset && (
-                  <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-muted/30 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="space-y-0.5">
+                  <div className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-card/95 p-3 shadow-lg backdrop-blur-md sm:static sm:bg-muted/30 sm:shadow-none">
+                    <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2 text-sm font-medium">
-                        <CheckCircle2 className="size-4 text-primary" />
-                        <span>{activePreset.label}</span>
-                        <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                        <CheckCircle2 className="size-4 shrink-0 text-primary" />
+                        <span className="truncate">{activePreset.label}</span>
+                      </div>
+                      <p className="hidden text-xs text-muted-foreground sm:block">
+                        {activePreset.description}
+                        {activePreset.codecSummary
+                          ? ` · ${activePreset.codecSummary}`
+                          : ""}
+                      </p>
+                      {activePreset.estimatedBytes ? (
+                        <p className="font-mono text-[11px] text-muted-foreground sm:hidden">
+                          ~{formatBytes(activePreset.estimatedBytes)} ·{" "}
                           {activePreset.kind === "audio"
                             ? activePreset.container
                             : videoContainer}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {activePreset.description}
-                        {activePreset.estimatedBytes
-                          ? ` • Est. ${formatBytes(activePreset.estimatedBytes)}`
-                          : ""}
-                      </p>
+                        </p>
+                      ) : null}
                     </div>
 
                     <Button
                       size="lg"
                       disabled={isStartingDownload}
-                      className="gap-2 font-medium"
+                      className="h-10 shrink-0 gap-2 px-4 font-medium"
                       onClick={() =>
                         onDownloadPreset(
                           activePreset,
@@ -339,7 +335,7 @@ export function VideoPreviewCard({
                       ) : (
                         <Download className="size-4" />
                       )}
-                      Download Now
+                      Download
                     </Button>
                   </div>
                 )}
@@ -369,7 +365,7 @@ export function VideoPreviewCard({
                   </span>
                 </div>
 
-                <div className="max-h-[340px] space-y-1.5 overflow-y-auto pr-1">
+                <div className="max-h-[420px] space-y-1.5 overflow-y-auto overscroll-contain pr-1">
                   {filteredFormats.map((fmt) => {
                     const targetContainer = fmt.hasVideo
                       ? videoContainer

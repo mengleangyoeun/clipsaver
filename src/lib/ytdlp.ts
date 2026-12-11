@@ -101,6 +101,96 @@ export async function withTempCookiesFile<T>(
   }
 }
 
+const BOT_CHECK_PATTERN =
+  /Sign in to confirm you.?re not a bot|cookies-from-browser|confirm your age|Please sign in/i;
+const COOKIES_INVALID_PATTERN =
+  /cookies are no longer valid|cookies have likely been rotated|account cookies are no longer valid/i;
+
+export const COOKIES_EXPIRED_MESSAGE =
+  "YouTube rejected the saved cookies — they have expired or were rotated. Re-export a fresh cookies.txt (from a private/incognito window, then close it) and upload it under Cookies, or update YTDLP_COOKIES_B64 in Vercel.";
+
+export function isBotCheckError(stderr: string): boolean {
+  return BOT_CHECK_PATTERN.test(stderr);
+}
+
+export function hasInvalidCookiesWarning(stderr: string): boolean {
+  return COOKIES_INVALID_PATTERN.test(stderr);
+}
+
+export function isYouTubeHost(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return (
+      host === "youtu.be" ||
+      host === "youtube.com" ||
+      host.endsWith(".youtube.com") ||
+      host === "youtube-nocookie.com"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export interface ExtractionStrategy {
+  /** Value passed to --extractor-args, or null for yt-dlp defaults. */
+  extractorArgs: string | null;
+  /** Whether to send cookies with this attempt. */
+  useCookies: boolean;
+}
+
+/**
+ * Ordered attempts for extraction. YouTube frequently bot-checks datacenter
+ * IPs (Vercel, AWS); different player clients and cookie/no-cookie combos get
+ * past it at different times, so we fall through them on bot-check errors.
+ */
+export function extractionStrategies(
+  url: string,
+  hasCookies: boolean
+): ExtractionStrategy[] {
+  if (!isYouTubeHost(url)) {
+    return [{ extractorArgs: null, useCookies: hasCookies }];
+  }
+  const noCookieClients = "youtube:player_client=tv_simply,android_vr,web_embedded";
+  if (hasCookies) {
+    return [
+      { extractorArgs: null, useCookies: true },
+      { extractorArgs: "youtube:player_client=tv,web_safari,mweb", useCookies: true },
+      // Stale cookies can make things worse; try once without them.
+      { extractorArgs: noCookieClients, useCookies: false },
+    ];
+  }
+  return [
+    { extractorArgs: null, useCookies: false },
+    { extractorArgs: noCookieClients, useCookies: false },
+  ];
+}
+
+export function strategyArgs(
+  strategy: ExtractionStrategy,
+  cookiesPath: string | null
+): string[] {
+  const args: string[] = [];
+  if (strategy.extractorArgs) {
+    args.push("--extractor-args", strategy.extractorArgs);
+  }
+  if (strategy.useCookies && cookiesPath) {
+    args.push("--cookies", cookiesPath);
+  }
+  return args;
+}
+
+/** Final user-facing error after all strategies failed. */
+export function finalExtractionError(
+  stderr: string,
+  context: { usedCookies: boolean; cookiesInvalid: boolean }
+): string {
+  if (context.cookiesInvalid) return COOKIES_EXPIRED_MESSAGE;
+  if (isBotCheckError(stderr) && context.usedCookies) {
+    return "YouTube is still blocking this server even with cookies. The cookies are most likely expired — re-export a fresh cookies.txt (private window, then close it) and try again.";
+  }
+  return normalizeYtDlpError(stderr);
+}
+
 export function normalizeYtDlpError(stderr: string): string {
   const clean = stderr
     .split("\n")
@@ -112,8 +202,8 @@ export function normalizeYtDlpError(stderr: string): string {
 
   const text = clean || stderr.trim();
 
-  if (/Sign in to confirm you.?re not a bot|cookies-from-browser/i.test(text)) {
-    return "YouTube requested account/bot verification on this cloud server's IP. Paste your YouTube Netscape cookies.txt under Cookies / Auth (or set YTDLP_COOKIES_B64 in Vercel settings, or run locally on your own network).";
+  if (BOT_CHECK_PATTERN.test(text)) {
+    return "YouTube is asking this cloud server to prove it isn't a bot. Add your YouTube cookies.txt under Cookies to get past it.";
   }
   if (/The web client only works when logged-in/i.test(text)) {
     return "This video requires authentication. Provide cookies under Cookies / Auth to access it.";
@@ -121,7 +211,7 @@ export function normalizeYtDlpError(stderr: string): string {
   if (/Private video|This video is private/i.test(text)) {
     return "This video is private and cannot be downloaded without access.";
   }
-  if (/Video unavailable|This video is no longer available/i.test(text)) {
+  if (/video (is )?unavailable|This video is no longer available/i.test(text)) {
     return "This video is unavailable or has been removed.";
   }
   if (/Unsupported URL/i.test(text)) {
@@ -396,6 +486,38 @@ function buildJsRuntimeArgs(): string[] {
   return ["--js-runtimes", "node"];
 }
 
+function runYtDlpCapture(
+  bin: string,
+  args: string[],
+  timeoutMs: number
+): Promise<{ stdout: string; stderr: string; code: number | null }> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(bin, args, { shell: false, env: buildChildEnv() });
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+
+    const timer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      reject(new Error("Timed out waiting for yt-dlp to inspect this URL."));
+    }, timeoutMs);
+
+    proc.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
+    proc.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+    proc.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    proc.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({
+        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks).toString("utf8"),
+        code,
+      });
+    });
+  });
+}
+
 export async function fetchMediaInfo(
   rawUrl: string,
   cookiesText?: string
@@ -404,59 +526,50 @@ export async function fetchMediaInfo(
   const ytDlpBin = await resolveYtDlpPath();
 
   return withTempCookiesFile(cookiesText, async (cookiesPath) => {
-    const args = [
-      "--dump-single-json",
-      "--no-playlist",
-      "--no-warnings",
-      "--no-cache-dir",
-      "--skip-download",
-      ...buildJsRuntimeArgs(),
-    ];
-    if (cookiesPath) {
-      args.push("--cookies", cookiesPath);
-    }
-    args.push(validUrl.toString());
+    const strategies = extractionStrategies(validUrl.toString(), Boolean(cookiesPath));
+    let lastStderr = "";
+    let cookiesInvalid = false;
+    let usedCookies = false;
+    let stdout = "";
+    const deadline = Date.now() + 52_000;
 
-    const result = await new Promise<{
-      stdout: string;
-      stderr: string;
-      code: number | null;
-    }>((resolve, reject) => {
-      const proc = spawn(ytDlpBin, args, {
-        shell: false,
-        env: buildChildEnv(),
-      });
-      const stdoutChunks: Buffer[] = [];
-      const stderrChunks: Buffer[] = [];
+    for (const strategy of strategies) {
+      const remaining = deadline - Date.now();
+      if (remaining < 8_000) break;
+      const args = [
+        "--dump-single-json",
+        "--no-playlist",
+        "--no-cache-dir",
+        "--skip-download",
+        ...buildJsRuntimeArgs(),
+        ...strategyArgs(strategy, cookiesPath),
+        validUrl.toString(),
+      ];
+      if (strategy.useCookies && cookiesPath) usedCookies = true;
 
-      const timer = setTimeout(() => {
-        proc.kill("SIGKILL");
-        reject(new Error("Timed out waiting for yt-dlp to inspect this URL."));
-      }, 45_000);
-
-      proc.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-      proc.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
-
-      proc.on("error", (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-
-      proc.on("close", (code) => {
-        clearTimeout(timer);
-        resolve({
-          stdout: Buffer.concat(stdoutChunks).toString("utf8"),
-          stderr: Buffer.concat(stderrChunks).toString("utf8"),
-          code,
-        });
-      });
-    });
-
-    if (result.code !== 0 || !result.stdout.trim()) {
-      throw new Error(normalizeYtDlpError(result.stderr));
+      const result = await runYtDlpCapture(
+        ytDlpBin,
+        args,
+        Math.min(40_000, remaining)
+      );
+      if (strategy.useCookies && hasInvalidCookiesWarning(result.stderr)) {
+        cookiesInvalid = true;
+      }
+      if (result.code === 0 && result.stdout.trim()) {
+        stdout = result.stdout;
+        break;
+      }
+      lastStderr = result.stderr;
+      if (!isBotCheckError(result.stderr)) break;
     }
 
-    const raw = JSON.parse(result.stdout) as RawYtDlpInfo;
+    if (!stdout) {
+      throw new Error(
+        finalExtractionError(lastStderr, { usedCookies, cookiesInvalid })
+      );
+    }
+
+    const raw = JSON.parse(stdout) as RawYtDlpInfo;
     const duration = typeof raw.duration === "number" ? raw.duration : null;
 
     const formats: MediaFormat[] = (raw.formats ?? [])
@@ -538,6 +651,7 @@ export function buildYtDlpDownloadArgs(options: {
   container?: OutputContainer;
   cookiesPath?: string | null;
   ffmpegPath?: string | null;
+  strategy?: ExtractionStrategy;
 }): { args: string[]; expectedContainer: OutputContainer; qualityLabel: string } {
   const args: string[] = [
     "--no-playlist",
@@ -557,9 +671,12 @@ export function buildYtDlpDownloadArgs(options: {
     args.push("--ffmpeg-location", options.ffmpegPath);
   }
 
-  if (options.cookiesPath) {
-    args.push("--cookies", options.cookiesPath);
-  }
+  args.push(
+    ...strategyArgs(
+      options.strategy ?? { extractorArgs: null, useCookies: true },
+      options.cookiesPath ?? null
+    )
+  );
 
   let expectedContainer: OutputContainer = options.container ?? "mp4";
   let qualityLabel = "Best Quality";
@@ -623,6 +740,7 @@ export async function checkToolVersions(): Promise<{
   ytDlp: string | null;
   ffmpeg: string | null;
   serverless: boolean;
+  serverCookies: boolean;
 }> {
   const runVersion = (cmd: string, arg: string) =>
     new Promise<string | null>((resolve) => {
@@ -655,5 +773,10 @@ export async function checkToolVersions(): Promise<{
     ? ffmpegRaw.replace(/^ffmpeg version\s+/i, "").split(" ")[0]
     : null;
 
-  return { ytDlp, ffmpeg, serverless: Boolean(process.env.VERCEL) };
+  return {
+    ytDlp,
+    ffmpeg,
+    serverless: Boolean(process.env.VERCEL),
+    serverCookies: Boolean(resolveEffectiveCookies()),
+  };
 }

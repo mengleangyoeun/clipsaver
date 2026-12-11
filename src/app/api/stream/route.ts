@@ -14,7 +14,10 @@ import {
 import type { StartDownloadRequest } from "@/lib/types";
 import {
   buildYtDlpDownloadArgs,
-  normalizeYtDlpError,
+  extractionStrategies,
+  finalExtractionError,
+  hasInvalidCookiesWarning,
+  isBotCheckError,
   resolveEffectiveCookies,
   validateMediaUrl,
 } from "@/lib/ytdlp";
@@ -54,6 +57,40 @@ async function pruneStaleStreamDirs() {
   }
 }
 
+function runYtDlp(
+  bin: string,
+  args: string[],
+  signal: AbortSignal
+): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(bin, args, { shell: false, env: buildChildEnv() });
+    const stderrChunks: Buffer[] = [];
+    const abortHandler = () => proc.kill("SIGTERM");
+    signal.addEventListener("abort", abortHandler, { once: true });
+
+    proc.stderr.on("data", (c: Buffer) => stderrChunks.push(c));
+    proc.on("error", (err) => {
+      signal.removeEventListener("abort", abortHandler);
+      reject(err);
+    });
+    proc.on("close", (code) => {
+      signal.removeEventListener("abort", abortHandler);
+      resolve({ code, stderr: Buffer.concat(stderrChunks).toString("utf8") });
+    });
+  });
+}
+
+async function clearPartialOutput(workDir: string) {
+  const entries = await fsp.readdir(workDir).catch(() => [] as string[]);
+  await Promise.all(
+    entries
+      .filter((name) => name !== "cookies.txt")
+      .map((name) =>
+        fsp.rm(path.join(workDir, name), { recursive: true, force: true })
+      )
+  );
+}
+
 export async function POST(request: Request) {
   const workDir = path.join(os.tmpdir(), `social-dl-stream-${crypto.randomUUID()}`);
   await pruneStaleStreamDirs();
@@ -86,47 +123,44 @@ export async function POST(request: Request) {
     ]);
 
     const outputTemplate = path.join(workDir, "%(title).120B.%(ext)s");
-    const { args } = buildYtDlpDownloadArgs({
-      url: validUrl.toString(),
-      outputTemplate,
-      mode: body.mode === "format" ? "format" : "preset",
-      presetId: body.presetId ?? "best",
-      formatId: body.formatId,
-      container: body.container,
-      cookiesPath,
-      ffmpegPath,
-    });
+    const strategies = extractionStrategies(validUrl.toString(), Boolean(cookiesPath));
+    let lastStderr = "";
+    let usedCookies = false;
+    let cookiesInvalid = false;
+    let succeeded = false;
 
-    const result = await new Promise<{ code: number | null; stderr: string }>(
-      (resolve, reject) => {
-        const proc = spawn(ytDlpBin, args, {
-          shell: false,
-          env: buildChildEnv(),
-        });
-        const stderrChunks: Buffer[] = [];
+    for (const strategy of strategies) {
+      if (request.signal.aborted) break;
+      const { args } = buildYtDlpDownloadArgs({
+        url: validUrl.toString(),
+        outputTemplate,
+        mode: body.mode === "format" ? "format" : "preset",
+        presetId: body.presetId ?? "best",
+        formatId: body.formatId,
+        container: body.container,
+        cookiesPath,
+        ffmpegPath,
+        strategy,
+      });
+      if (strategy.useCookies && cookiesPath) usedCookies = true;
 
-        const abortHandler = () => {
-          proc.kill("SIGTERM");
-        };
-        request.signal.addEventListener("abort", abortHandler, { once: true });
-
-        proc.stderr.on("data", (c: Buffer) => stderrChunks.push(c));
-        proc.on("error", (err) => {
-          request.signal.removeEventListener("abort", abortHandler);
-          reject(err);
-        });
-        proc.on("close", (code) => {
-          request.signal.removeEventListener("abort", abortHandler);
-          resolve({
-            code,
-            stderr: Buffer.concat(stderrChunks).toString("utf8"),
-          });
-        });
+      const result = await runYtDlp(ytDlpBin, args, request.signal);
+      if (strategy.useCookies && hasInvalidCookiesWarning(result.stderr)) {
+        cookiesInvalid = true;
       }
-    );
+      if (result.code === 0) {
+        succeeded = true;
+        break;
+      }
+      lastStderr = result.stderr;
+      if (!isBotCheckError(result.stderr)) break;
+      await clearPartialOutput(workDir);
+    }
 
-    if (result.code !== 0) {
-      throw new Error(normalizeYtDlpError(result.stderr));
+    if (!succeeded) {
+      throw new Error(
+        finalExtractionError(lastStderr, { usedCookies, cookiesInvalid })
+      );
     }
 
     const files = await fsp.readdir(workDir);
