@@ -2,7 +2,7 @@
 
 A fast, modern web downloader for YouTube and 1000+ video platforms built with **Next.js 16**, **shadcn/ui**, **Tailwind CSS v4**, **yt-dlp**, and **FFmpeg**.
 
-Created by **mengleangyoeun x hydrogen**.
+Created by **mengleangyoeun**.
 
 ## Features
 

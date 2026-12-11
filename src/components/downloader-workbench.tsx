@@ -809,8 +809,7 @@ export function DownloaderWorkbench() {
             className="text-foreground hover:underline"
           >
             mengleangyoeun
-          </a>{" "}
-          × hydrogen
+          </a>
         </span>
         <span>Download only what you have rights to.</span>
       </footer>
